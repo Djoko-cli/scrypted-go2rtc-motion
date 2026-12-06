@@ -10,6 +10,9 @@ import {
 // the mutation campaign runs each mutant against the tests of its requirement only.
 
 const FAST = { silenceMs: 300, retryInitialMs: 40, retryMaxMs: 320, notFoundRetryMs: 150 };
+// For the tests where a false must come from one cause only (null, a cut, an unreadable message):
+// with the 300 ms silence, the silence alone would give the same false and hide a broken cause.
+const NO_SILENCE = { timings: { ...FAST, silenceMs: 10_000 } };
 
 async function withClient(
     behaviors: Behavior[],
@@ -36,7 +39,7 @@ test('E1 initial state: the first event of the stream is applied (false)', async
         await until(() => rec.motions.length > 0, 2000, 'first motion');
         await sleep(50);
         assert.deepEqual(rec.motions, [false]);
-    });
+    }, NO_SILENCE);
 });
 
 test('E1 initial state: the first event of the stream is applied (true)', async () => {
@@ -44,7 +47,7 @@ test('E1 initial state: the first event of the stream is applied (true)', async 
         await until(() => rec.motions.length > 0, 2000, 'first motion');
         await sleep(50);
         assert.deepEqual(rec.motions, [true]);
-    });
+    }, NO_SILENCE);
 });
 
 test('E2 changes: every change is applied, in order', async () => {
@@ -82,14 +85,14 @@ test('E3 null: an unknown state gives false', async () => {
         await until(() => rec.motions.length >= 2, 2000, 'true then the null');
         await sleep(50);
         assert.deepEqual(rec.motions, [true, false]);
-    });
+    }, NO_SILENCE);
 });
 
 test('E3 null: null as the first state gives false', async () => {
     await withClient([stream(event(null))], async ({ rec }) => {
         await until(() => rec.motions.length > 0, 2000, 'first motion');
         assert.deepEqual(rec.motions, [false]);
-    });
+    }, NO_SILENCE);
 });
 
 test('E4 cut: a connection reset during motion gives false at once', async () => {
@@ -116,7 +119,29 @@ test('E4 cut: a stream that ends during motion gives false', async () => {
     await withClient([behavior], async ({ rec }) => {
         await until(() => rec.motions.length >= 2, 2000, 'true then the end');
         assert.deepEqual(rec.motions, [true, false]);
+    }, NO_SILENCE);
+});
+
+test('E4 cut: each cut of a working stream is logged', async () => {
+    const cut = () => script(async res => {
+        res.write(event(false));
+        await sleep(30);
+        res.socket?.destroy();
     });
+    await withClient([cut(), cut()], async ({ srv, rec }) => {
+        await until(() => srv.hits.length >= 3, 3000, 'two cuts');
+        await sleep(30);
+        const lines = rec.logs.filter(line => line.includes('perdue'));
+        assert.equal(lines.length, 2, `lines of a cut: ${lines.length}`);
+    }, NO_SILENCE, stream(event(false)));
+});
+
+test('E5 silence: a silence that repeats on requests never answered is logged once', async () => {
+    await withClient([], async ({ srv, rec }) => {
+        await until(() => srv.hits.length >= 4, 4000, 'three silences');
+        const lines = rec.logs.filter(line => line.includes('aucune donnée'));
+        assert.equal(lines.length, 1, `lines of a silence: ${lines.length}`);
+    }, {}, hold());
 });
 
 test('E5 silence: no data at all for silenceMs gives false and a new connection', async () => {
@@ -323,20 +348,21 @@ test('E13 messages: only the motion events count', async () => {
     });
 });
 
-test('E13 messages: an unreadable motion message gives false', async () => {
-    const behavior = script(async res => {
-        res.write(event(true));
-        await sleep(30);
-        res.write('event: motion\ndata: {"motion":\n\n');
-        await sleep(30);
-        res.write('event: motion\ndata: {"motion":"yes"}\n\n');
+for (const [name, data] of [['broken JSON', '{"motion":'], ['a value that is not a boolean', '{"motion":"yes"}']]) {
+    test(`E13 messages: an unreadable motion message gives false (${name})`, async () => {
+        const behavior = script(async res => {
+            res.write(event(true));
+            await sleep(30);
+            res.write(`event: motion\ndata: ${data}\n\n`);
+        });
+        await withClient([behavior], async ({ rec }) => {
+            await until(() => rec.motions.length >= 2, 2000, 'true then false');
+            await sleep(50);
+            assert.deepEqual(rec.motions, [true, false]);
+            assert.ok(rec.logs.some(line => line.includes('illisible')), 'the unreadable message is logged');
+        }, NO_SILENCE);
     });
-    await withClient([behavior], async ({ rec }) => {
-        await until(() => rec.motions.length >= 2, 2000, 'true then false');
-        await sleep(80);
-        assert.deepEqual(rec.motions, [true, false]);
-    });
-});
+}
 
 test('E13 messages: a 200 answer that is not an event stream is a failure', async () => {
     await withClient([status(200, 'text/html'), stream(event(true))], async ({ srv, rec }) => {
@@ -369,6 +395,16 @@ test('stop: no motion and no request after stop, and the connection is closed', 
         assert.equal(srv.hits.length, 1);
         assert.ok(srv.hits[0].closedAt !== undefined, 'the client left the connection open');
     }, {}, stream(event(true)));
+});
+
+test('stop: stop releases its pending timer', async () => {
+    const timers = () => process.getActiveResourcesInfo().filter(kind => kind === 'Timeout').length;
+    await withClient([notFound()], async ({ rec, client }) => {
+        await until(() => rec.logs.some(line => line.includes('404')), 2000, '404 line');
+        const before = timers(); // the retry of the 404, due in 10 s
+        client.stop();
+        assert.equal(timers(), before - 1, 'the retry timer outlives stop');
+    }, { timings: { ...FAST, notFoundRetryMs: 10_000 } });
 });
 
 test('stop: a stop during a retry wait cancels the retry', async () => {

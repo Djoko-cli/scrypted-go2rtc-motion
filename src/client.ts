@@ -49,7 +49,7 @@ export function startMotionClient(options: MotionClientOptions): MotionClient {
     let silenceTimer: NodeJS.Timeout | undefined;
     let wait = timings.retryInitialMs; // wait before the next attempt after a failure
     let last: boolean | undefined; // last value given to onMotion
-    let reported = ''; // kind of the failure already logged: the same failure again is not logged
+    let reported = ''; // kind of the last failure logged: the same failure again is not logged, until a stream works
 
     const motion = (detected: boolean) => {
         if (stopped || last === detected) return;
@@ -93,8 +93,6 @@ export function startMotionClient(options: MotionClientOptions): MotionClient {
     const armSilence = (id: number) => {
         clearTimeout(silenceTimer);
         silenceTimer = setTimeout(() => {
-            if (stopped || id !== attempt) return;
-            reported = '';
             fail(id, 'silence', delay => `aucune donnée de go2rtc depuis ${seconds(timings.silenceMs)} : connexion relancée, nouvel essai dans ${delay}`);
         }, timings.silenceMs);
     };
@@ -132,8 +130,6 @@ export function startMotionClient(options: MotionClientOptions): MotionClient {
                 for (const sse of parser.push(chunk)) onEvent(id, opened, sse);
             });
             const lost = () => {
-                if (stopped || id !== attempt) return; // a connection already ended, by us or before
-                reported = ''; // each loss is logged
                 fail(id, 'lost', delay => `connexion d'événements perdue : mouvement à faux, nouvel essai dans ${delay}`);
             };
             res.on('end', lost);
