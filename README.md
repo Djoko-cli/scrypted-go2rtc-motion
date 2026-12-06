@@ -16,20 +16,28 @@ camera ─HAP events─▶ go2rtc (homekit://…#motion=1) ─server-sent events
 
 - One event stream per camera: `event: motion` with `data: {"motion":true}`, `false` or `null` (unknown), and a `: ping` comment every 15 s.
 - `motionDetected` follows the camera. It goes to false on `null`, as soon as the connection drops, and after 45 s without any data.
+- go2rtc knows the motion state only while a consumer holds the camera stream (Scrypted's prebuffer for HKSV, for example). Otherwise the state stays unknown (`null`), the motion stays false, and the camera console says so once.
 - The connection reopens with a growing wait (1 s, doubled up to 60 s). A 404 (the stream has no `homekit://` source with `#motion=1`, or no such stream) is logged once with the reason given by go2rtc, then retried every minute. A 401 is logged, without the credentials.
 - The credentials travel only in the `Authorization: Basic` header: never in a URL, a log line or an error message. The stored password is never sent back to the settings page.
 
 ### Setup
 
 1. Build and deploy: `npm install`, `npm run build`, `npx scrypted login <host>`, then `npm run scrypted-deploy <host>`.
-2. In the plugin settings, set the go2rtc API address as Scrypted sees it (default `http://127.0.0.1:1984`), then the user name and the password of the go2rtc API.
+2. In the plugin settings, set the go2rtc API address as Scrypted sees it (default `http://127.0.0.1:1984`), then the user name and the password of the go2rtc API. **Effacer le mot de passe** clears a saved password.
 3. Open the camera, go to **Extensions** and enable **go2rtc Motion**. In the camera settings, under **Mouvement go2rtc**, set the go2rtc stream name, for example `camera_1`.
 4. Disable the other motion detection of the camera (OpenCV for example), then restart the HomeKit plugin.
 5. After each deployment, check the extensions of the cameras: a deployment once disabled another extension.
 
 ### Another motion detection on the same camera
 
-Scrypted passes `canMixin` the interfaces of the camera and of the extensions placed before this one, and removes an extension from the camera when its `canMixin` refuses it. So this plugin is offered even when another extension already gives `MotionSensor`. When both are enabled, the camera publishes the `motionDetected` of the outermost one, the last enabled, and the plugin says so in the camera console. Disable the other detection anyway: it still analyzes the image, and it would take over again if it were enabled after this one.
+Scrypted passes `canMixin` the interfaces of the camera and of the extensions placed before this one, and removes an extension from the camera when its `canMixin` refuses it. So this plugin is offered even when another extension already gives `MotionSensor`.
+
+When both are enabled, the camera publishes the `motionDetected` of the outermost one, the last enabled:
+
+- go2rtc Motion enabled after the other: it says so at once in the camera console, and its motion is the one that counts;
+- the other enabled after go2rtc Motion: every 30 s, go2rtc Motion compares the published motion with its own and rewrites its value when they differ; if they still differ at the next check, it says once that another extension holds the motion.
+
+The rewrite also clears a value left by a detection that was just disabled: Scrypted keeps an extension as it is when an extension placed after it is removed. Disable the other detection anyway: it still analyzes the image. And disable go2rtc Motion outside a motion: once removed, it cannot clear its last value, which stays until another detection changes it.
 
 ### Tests
 
@@ -57,20 +65,28 @@ caméra ─événements HAP─▶ go2rtc (homekit://…#motion=1) ─événement
 
 - Un flux d'événements par caméra : `event: motion` avec `data: {"motion":true}`, `false` ou `null` (inconnu), et un commentaire `: ping` toutes les 15 s.
 - `motionDetected` suit la caméra. Il passe à faux sur `null`, dès que la connexion tombe, et après 45 s sans aucune donnée.
+- go2rtc ne connaît l'état du mouvement que tant qu'un consommateur tient le flux de la caméra (le prébuffer de Scrypted pour HKSV, par exemple). Sinon l'état reste inconnu (`null`), le mouvement reste à faux, et la console de la caméra le dit une fois.
 - La connexion se rouvre avec une attente croissante (1 s, doublée jusqu'à 60 s). Un 404 (le flux n'a pas de source `homekit://` avec `#motion=1`, ou n'existe pas) se journalise une fois avec la raison donnée par go2rtc, puis se réessaie toutes les minutes. Un 401 se journalise, sans les identifiants.
 - Les identifiants partent seulement dans l'en-tête `Authorization: Basic` : jamais dans une URL, une ligne de journal ou un message d'erreur. Le mot de passe enregistré ne revient jamais à la page des réglages.
 
 ### Installation
 
 1. Construire et déployer : `npm install`, `npm run build`, `npx scrypted login <hôte>`, puis `npm run scrypted-deploy <hôte>`.
-2. Dans les réglages de l'extension, renseigner l'adresse de l'API de go2rtc vue depuis Scrypted (par défaut `http://127.0.0.1:1984`), puis l'identifiant et le mot de passe de l'API de go2rtc.
+2. Dans les réglages de l'extension, renseigner l'adresse de l'API de go2rtc vue depuis Scrypted (par défaut `http://127.0.0.1:1984`), puis l'identifiant et le mot de passe de l'API de go2rtc. **Effacer le mot de passe** efface un mot de passe enregistré.
 3. Ouvrir la caméra, aller dans **Extensions** et activer **go2rtc Motion**. Dans les réglages de la caméra, sous **Mouvement go2rtc**, renseigner le nom du flux go2rtc, par exemple `camera_1`.
 4. Couper l'autre détection de mouvement de la caméra (OpenCV par exemple), puis redémarrer le plugin HomeKit.
 5. Après chaque déploiement, revérifier les extensions des caméras : un déploiement a déjà désactivé une autre extension.
 
 ### Une autre détection de mouvement sur la même caméra
 
-Scrypted passe à `canMixin` les interfaces de la caméra et des extensions placées avant celle-ci, et retire une extension de la caméra quand son `canMixin` la refuse. Cette extension se propose donc même quand une autre donne déjà `MotionSensor`. Quand les deux sont actives, la caméra publie le `motionDetected` de la plus extérieure, la dernière activée, et l'extension le signale dans la console de la caméra. Couper l'autre détection quand même : elle analyse toujours l'image, et elle reprendrait la main si on la réactivait après celle-ci.
+Scrypted passe à `canMixin` les interfaces de la caméra et des extensions placées avant celle-ci, et retire une extension de la caméra quand son `canMixin` la refuse. Cette extension se propose donc même quand une autre donne déjà `MotionSensor`.
+
+Quand les deux sont actives, la caméra publie le `motionDetected` de la plus extérieure, la dernière activée :
+
+- go2rtc Motion activée après l'autre : elle le dit aussitôt dans la console de la caméra, et c'est son mouvement qui compte ;
+- l'autre activée après go2rtc Motion : toutes les 30 s, go2rtc Motion compare le mouvement publié au sien et réécrit sa valeur s'ils diffèrent ; s'ils diffèrent encore au contrôle suivant, elle dit une fois qu'une autre extension tient le mouvement.
+
+La réécriture efface aussi une valeur laissée par une détection qu'on vient de couper : Scrypted garde une extension telle quelle quand on retire une extension placée après elle. Couper l'autre détection quand même : elle analyse toujours l'image. Et couper go2rtc Motion hors mouvement : une fois retirée, elle ne peut plus effacer sa dernière valeur, qui reste jusqu'à ce qu'une autre détection la change.
 
 ### Tests
 
