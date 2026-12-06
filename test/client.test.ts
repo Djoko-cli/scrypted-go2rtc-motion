@@ -1,0 +1,382 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { DEFAULTS, startMotionClient, type MotionClient, type MotionClientOptions } from '../src/client.ts';
+import {
+    closedPort, drop, event, fakeGo2rtc, hold, notFound, PING, recorder, script, sleep, status, stream, unauthorized, until,
+    type Behavior, type FakeGo2rtc, type Recorder,
+} from './fake-go2rtc.ts';
+
+// Test names start with the number of the requirement they hold (E1 to E13, see .superpowers/mutations.json):
+// the mutation campaign runs each mutant against the tests of its requirement only.
+
+const FAST = { silenceMs: 300, retryInitialMs: 40, retryMaxMs: 320, notFoundRetryMs: 150 };
+
+async function withClient(
+    behaviors: Behavior[],
+    run: (ctx: { srv: FakeGo2rtc; rec: Recorder; client: MotionClient }) => Promise<void>,
+    options: Partial<MotionClientOptions> = {},
+    fallback?: Behavior,
+) {
+    const srv = await fakeGo2rtc(behaviors, fallback);
+    const rec = recorder();
+    const client = startMotionClient({
+        apiUrl: srv.url, stream: 'camera_1', username: '', password: '',
+        onMotion: rec.onMotion, log: rec.log, timings: FAST, ...options,
+    });
+    try {
+        await run({ srv, rec, client });
+    } finally {
+        client.stop();
+        await srv.close();
+    }
+}
+
+test('E1 initial state: the first event of the stream is applied (false)', async () => {
+    await withClient([stream(event(false))], async ({ rec }) => {
+        await until(() => rec.motions.length > 0, 2000, 'first motion');
+        await sleep(50);
+        assert.deepEqual(rec.motions, [false]);
+    });
+});
+
+test('E1 initial state: the first event of the stream is applied (true)', async () => {
+    await withClient([stream(event(true))], async ({ rec }) => {
+        await until(() => rec.motions.length > 0, 2000, 'first motion');
+        await sleep(50);
+        assert.deepEqual(rec.motions, [true]);
+    });
+});
+
+test('E2 changes: every change is applied, in order', async () => {
+    const behavior = script(async res => {
+        res.write(event(false));
+        await sleep(30);
+        res.write(event(true));
+        await sleep(30);
+        res.write(event(false));
+        await sleep(30);
+        res.write(event(true));
+    });
+    await withClient([behavior], async ({ rec }) => {
+        await until(() => rec.motions.length >= 4, 2000, 'four changes');
+        await sleep(50);
+        assert.deepEqual(rec.motions, [false, true, false, true]);
+    });
+});
+
+test('E2 changes: a repeated value is given once', async () => {
+    await withClient([stream(event(true), event(true), event(false), event(false))], async ({ rec }) => {
+        await until(() => rec.motions.length >= 2, 2000, 'two changes');
+        await sleep(50);
+        assert.deepEqual(rec.motions, [true, false]);
+    });
+});
+
+test('E3 null: an unknown state gives false', async () => {
+    const behavior = script(async res => {
+        res.write(event(true));
+        await sleep(30);
+        res.write(event(null));
+    });
+    await withClient([behavior], async ({ rec }) => {
+        await until(() => rec.motions.length >= 2, 2000, 'true then the null');
+        await sleep(50);
+        assert.deepEqual(rec.motions, [true, false]);
+    });
+});
+
+test('E3 null: null as the first state gives false', async () => {
+    await withClient([stream(event(null))], async ({ rec }) => {
+        await until(() => rec.motions.length > 0, 2000, 'first motion');
+        assert.deepEqual(rec.motions, [false]);
+    });
+});
+
+test('E4 cut: a connection reset during motion gives false at once', async () => {
+    const behavior = script(async (res) => {
+        res.write(event(true));
+        await sleep(50);
+        res.socket?.destroy();
+    });
+    await withClient([behavior], async ({ rec, srv }) => {
+        await until(() => rec.motions.length >= 2, 2000, 'true then the cut');
+        assert.deepEqual(rec.motions, [true, false]);
+        // false comes from the cut, not from the silence timer (300 ms)
+        const cutAt = srv.hits[0].closedAt!;
+        assert.ok(rec.times[1] - cutAt < 150, `false ${Math.round(rec.times[1] - cutAt)} ms after the cut`);
+    });
+});
+
+test('E4 cut: a stream that ends during motion gives false', async () => {
+    const behavior = script(async res => {
+        res.write(event(true));
+        await sleep(50);
+        res.end();
+    });
+    await withClient([behavior], async ({ rec }) => {
+        await until(() => rec.motions.length >= 2, 2000, 'true then the end');
+        assert.deepEqual(rec.motions, [true, false]);
+    });
+});
+
+test('E5 silence: no data at all for silenceMs gives false and a new connection', async () => {
+    await withClient([stream(event(true))], async ({ rec, srv }) => {
+        await until(() => rec.motions.length >= 2, 3000, 'true then the silence');
+        assert.deepEqual(rec.motions, [true, false]);
+        const after = rec.times[1] - rec.times[0];
+        assert.ok(after >= 250, `false after ${Math.round(after)} ms, before the silence delay (300 ms)`);
+        await until(() => srv.hits.length >= 2, 2000, 'a new connection after the silence');
+    });
+});
+
+test('E5 silence: the pings keep the connection and the motion', async () => {
+    const behavior = script(async res => {
+        res.write(event(true));
+        for (let i = 0; i < 9; i++) {
+            await sleep(100);
+            res.write(PING);
+        }
+    });
+    await withClient([behavior], async ({ rec, srv }) => {
+        await until(() => rec.motions.length > 0, 2000, 'first motion');
+        await sleep(950);
+        assert.deepEqual(rec.motions, [true], 'the motion fell while pings were coming');
+        assert.equal(srv.hits.length, 1);
+    });
+});
+
+test('E5 silence: a request never answered is abandoned after silenceMs', async () => {
+    await withClient([hold()], async ({ srv }) => {
+        await until(() => srv.hits.length >= 2, 3000, 'a second request');
+        const gap = srv.hits[1].at - srv.hits[0].at;
+        assert.ok(gap >= 250, `second request ${Math.round(gap)} ms after the first`);
+    }, {}, stream(event(false)));
+});
+
+test('E5 silence: the default delay is 45 s, three go2rtc pings', () => {
+    assert.equal(DEFAULTS.silenceMs, 45_000);
+});
+
+test('E6 reopening: the waits grow after each failure, up to a ceiling', async () => {
+    await withClient([], async ({ srv }) => {
+        await until(() => srv.hits.length >= 6, 5000, 'six attempts');
+        const gaps = srv.hits.slice(1, 6).map((hit, i) => hit.at - srv.hits[i].at);
+        const shown = gaps.map(Math.round).join(', ');
+        // expected about 40, 80, 160, 320, 320 ms
+        assert.ok(gaps[0] >= 30 && gaps[0] < 120, `first wait: ${shown}`);
+        assert.ok(gaps[1] >= gaps[0] * 1.5, `second wait does not grow: ${shown}`);
+        assert.ok(gaps[2] >= gaps[1] * 1.5, `third wait does not grow: ${shown}`);
+        assert.ok(gaps[4] < 320 * 1.6, `no ceiling: ${shown}`);
+    }, {}, drop());
+});
+
+test('E6 reopening: the wait starts again from the shortest after a working stream', async () => {
+    const behaviors = [drop(), drop(), drop(), script(async res => {
+        res.write(event(false));
+        await sleep(30);
+        res.socket?.destroy();
+    })];
+    await withClient(behaviors, async ({ srv }) => {
+        await until(() => srv.hits.length >= 5, 5000, 'five attempts');
+        const wait = srv.hits[4].at - srv.hits[3].closedAt!;
+        // without the reset the wait would be 320 ms
+        assert.ok(wait < 150, `wait after a working stream: ${Math.round(wait)} ms`);
+    }, {}, stream(event(false)));
+});
+
+test('E6 reopening: the default waits', () => {
+    assert.equal(DEFAULTS.retryInitialMs, 1_000);
+    assert.equal(DEFAULTS.retryMaxMs, 60_000);
+});
+
+test('E7 404: logged once, retried slowly, then the stream is followed', async () => {
+    const behaviors = [notFound(), notFound(), notFound(), stream(event(true))];
+    await withClient(behaviors, async ({ srv, rec }) => {
+        await until(() => rec.motions.includes(true), 3000, 'motion after the 404s');
+        const lines = rec.logs.filter(line => line.includes('404'));
+        assert.equal(lines.length, 1, `404 lines: ${lines.length}`);
+        assert.ok(lines[0].includes('no homekit source with #motion=1'), 'the reason given by go2rtc');
+        assert.ok(lines[0].includes('camera_1'), 'the stream name');
+        const gaps = srv.hits.slice(1, 4).map((hit, i) => hit.at - srv.hits[i].at);
+        for (const gap of gaps) assert.ok(gap >= 120, `404 retried after ${Math.round(gap)} ms`);
+        // the slow pace is constant, not the growing wait
+        assert.ok(gaps[1] < gaps[0] * 1.5, `the 404 wait grows: ${gaps.map(Math.round).join(', ')}`);
+    });
+});
+
+test('E7 404: the default retry is slow, a minute', () => {
+    assert.equal(DEFAULTS.notFoundRetryMs, 60_000);
+    assert.ok(DEFAULTS.notFoundRetryMs > DEFAULTS.retryInitialMs * 10);
+});
+
+test('E7 404: a new 404 after a working stream is logged again', async () => {
+    const behaviors = [notFound(), script(async res => {
+        res.write(event(false));
+        await sleep(30);
+        res.socket?.destroy();
+    }), notFound('stream not found')];
+    await withClient(behaviors, async ({ srv, rec }) => {
+        await until(() => srv.hits.length >= 3, 3000, 'three attempts');
+        await until(() => rec.logs.filter(line => line.includes('404')).length >= 2, 1000, 'second 404 line');
+        assert.ok(rec.logs.some(line => line.includes('stream not found')), 'the reason of the second 404');
+    }, {}, notFound());
+});
+
+// The planted secret and everything that would reveal it: the password, the user:password pair,
+// and their base64 forms (the Authorization header).
+const USER = 'essai-utilisateur';
+const SECRET = 'MDP-ESSAI-91c4e7';
+const REVEALING = [
+    SECRET,
+    `${USER}:${SECRET}`,
+    Buffer.from(`${USER}:${SECRET}`).toString('base64'),
+    Buffer.from(SECRET).toString('base64'),
+];
+const reveals = (text: string) => REVEALING.some(form => text.includes(form));
+
+test('E8 401: the witness, the planted secret is sent in the header and the search sees it', async () => {
+    await withClient([unauthorized()], async ({ srv }) => {
+        await until(() => srv.hits.length >= 1, 2000, 'first request');
+        const header = srv.hits[0].headers.authorization ?? '';
+        assert.equal(header, `Basic ${Buffer.from(`${USER}:${SECRET}`).toString('base64')}`, 'Authorization header');
+        // the search finds the secret in the header and in its decoded form
+        assert.ok(reveals(header), 'the search does not see the header');
+        assert.ok(reveals(Buffer.from(header.slice(6), 'base64').toString()), 'the search does not see the decoded header');
+    }, { username: USER, password: SECRET });
+});
+
+test('E8 401: logged, without the secret', async () => {
+    await withClient([unauthorized(), unauthorized(), unauthorized()], async ({ srv, rec }) => {
+        await until(() => srv.hits.length >= 3, 3000, 'three refused attempts');
+        const lines = rec.logs.filter(line => line.includes('401'));
+        assert.equal(lines.length, 1, `401 lines: ${lines.length}`);
+        assert.ok(!reveals(rec.logs.join('\n')), 'the secret or its base64 form was found in the log');
+        assert.deepEqual(rec.motions.filter(m => m), [], 'motion without a stream');
+    }, { username: USER, password: SECRET }, unauthorized());
+});
+
+test('E9 credentials: only in the Authorization header, never in the URL', async () => {
+    await withClient([stream(event(false))], async ({ srv }) => {
+        await until(() => srv.hits.length >= 1, 2000, 'first request');
+        const { url, headers } = srv.hits[0];
+        assert.ok(!reveals(url), 'the secret was found in the URL');
+        assert.ok(!url.includes(USER), 'the user name was found in the URL');
+        assert.ok(reveals(headers.authorization ?? ''), 'witness: the header carries the credentials');
+    }, { username: USER, password: SECRET });
+});
+
+test('E9 credentials: a network error is logged without the secret', async () => {
+    const port = await closedPort();
+    const rec = recorder();
+    const client = startMotionClient({
+        apiUrl: `http://127.0.0.1:${port}`, stream: 'camera_1', username: USER, password: SECRET,
+        onMotion: rec.onMotion, log: rec.log, timings: FAST,
+    });
+    try {
+        await until(() => rec.logs.length > 0, 2000, 'a log line');
+        await sleep(400); // several retries
+        assert.ok(rec.logs.some(line => line.includes('ECONNREFUSED')), 'the cause of the failure');
+        assert.equal(rec.logs.filter(line => line.includes('ECONNREFUSED')).length, 1, 'the same failure is logged once');
+        assert.ok(!reveals(rec.logs.join('\n')), 'the secret or its base64 form was found in the log');
+    } finally {
+        client.stop();
+    }
+});
+
+test('E9 credentials: a reset and a silence are logged without the secret', async () => {
+    const behaviors = [script(async res => {
+        res.write(event(true));
+        await sleep(30);
+        res.socket?.destroy();
+    }), stream(event(true))];
+    await withClient(behaviors, async ({ rec }) => {
+        await until(() => rec.motions.length >= 4, 3000, 'reset, then silence');
+        assert.ok(rec.logs.length >= 2, `log lines: ${rec.logs.length}`);
+        assert.ok(!reveals(rec.logs.join('\n')), 'the secret or its base64 form was found in the log');
+    }, { username: USER, password: SECRET });
+});
+
+test('E9 credentials: no Authorization header without credentials', async () => {
+    await withClient([stream(event(false))], async ({ srv }) => {
+        await until(() => srv.hits.length >= 1, 2000, 'first request');
+        assert.equal(srv.hits[0].headers.authorization, undefined);
+    });
+});
+
+test('E12 request: GET /api/homekit/motion?src=<stream>, for an event stream', async () => {
+    await withClient([stream(event(false))], async ({ srv }) => {
+        await until(() => srv.hits.length >= 1, 2000, 'first request');
+        const url = new URL(srv.hits[0].url, 'http://x');
+        assert.equal(url.pathname, '/api/homekit/motion');
+        assert.equal(url.searchParams.get('src'), 'cam & 1');
+        assert.equal(srv.hits[0].headers.accept, 'text/event-stream');
+    }, { stream: 'cam & 1' });
+});
+
+test('E13 messages: only the motion events count', async () => {
+    const other = 'event: other\ndata: {"motion":true}\n\n';
+    const unnamed = 'data: {"motion":true}\n\n';
+    await withClient([stream(event(false), other, unnamed, PING)], async ({ rec }) => {
+        await until(() => rec.motions.length > 0, 2000, 'first motion');
+        await sleep(100);
+        assert.deepEqual(rec.motions, [false]);
+    });
+});
+
+test('E13 messages: an unreadable motion message gives false', async () => {
+    const behavior = script(async res => {
+        res.write(event(true));
+        await sleep(30);
+        res.write('event: motion\ndata: {"motion":\n\n');
+        await sleep(30);
+        res.write('event: motion\ndata: {"motion":"yes"}\n\n');
+    });
+    await withClient([behavior], async ({ rec }) => {
+        await until(() => rec.motions.length >= 2, 2000, 'true then false');
+        await sleep(80);
+        assert.deepEqual(rec.motions, [true, false]);
+    });
+});
+
+test('E13 messages: a 200 answer that is not an event stream is a failure', async () => {
+    await withClient([status(200, 'text/html'), stream(event(true))], async ({ srv, rec }) => {
+        await until(() => rec.motions.includes(true), 3000, 'motion from the second attempt');
+        assert.equal(srv.hits.length, 2);
+        assert.ok(rec.logs.some(line => line.includes('text/html')), 'the unexpected type is logged');
+    });
+});
+
+test('E4 cut: an answer other than 200, 401 or 404 is retried with the growing wait', async () => {
+    await withClient([status(500), status(500), stream(event(true))], async ({ srv, rec }) => {
+        await until(() => rec.motions.includes(true), 3000, 'motion after two 500');
+        assert.ok(rec.logs.some(line => line.includes('500')), 'the status is logged');
+        const gaps = srv.hits.slice(1, 3).map((hit, i) => hit.at - srv.hits[i].at);
+        assert.ok(gaps[1] >= gaps[0] * 1.5, `the wait does not grow: ${gaps.map(Math.round).join(', ')}`);
+    });
+});
+
+test('stop: no motion and no request after stop, and the connection is closed', async () => {
+    const behavior = script(async res => {
+        res.write(event(false));
+        await sleep(150);
+        res.write(event(true));
+    });
+    await withClient([behavior], async ({ srv, rec, client }) => {
+        await until(() => rec.motions.length > 0, 2000, 'first motion');
+        client.stop();
+        await sleep(300);
+        assert.deepEqual(rec.motions, [false]);
+        assert.equal(srv.hits.length, 1);
+        assert.ok(srv.hits[0].closedAt !== undefined, 'the client left the connection open');
+    }, {}, stream(event(true)));
+});
+
+test('stop: a stop during a retry wait cancels the retry', async () => {
+    await withClient([drop()], async ({ srv, client }) => {
+        await until(() => srv.hits.length >= 1, 2000, 'first request');
+        await sleep(10);
+        client.stop();
+        await sleep(200);
+        assert.equal(srv.hits.length, 1);
+    }, {}, stream(event(true)));
+});
