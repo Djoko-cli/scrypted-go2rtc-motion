@@ -1,0 +1,11 @@
+node_modules/
+out/
+dist/
+*.zip
+
+# Liste locale du garde (identifiants réels) : jamais commitée
+garde.local.txt
+# Dossiers de travail
+.superpowers/
+.archify/
+.DS_Store

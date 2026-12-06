@@ -1,0 +1,38 @@
+{
+  "name": "@djoko/scrypted-go2rtc-motion",
+  "version": "0.1.0",
+  "description": "Motion sensor for Scrypted cameras, fed by the HomeKit camera's own motion detection that go2rtc publishes as server-sent events (GET /api/homekit/motion).",
+  "author": "Djoko",
+  "license": "MIT",
+  "scripts": {
+    "build": "scrypted-webpack",
+    "prepublishOnly": "NODE_ENV=production scrypted-webpack",
+    "scrypted-deploy": "scrypted-deploy",
+    "scrypted-debug": "scrypted-debug",
+    "scrypted-deploy-debug": "scrypted-deploy-debug",
+    "scrypted-package-json": "scrypted-package-json",
+    "test": "node --test test/*.test.ts"
+  },
+  "keywords": [
+    "scrypted",
+    "plugin",
+    "motion",
+    "go2rtc",
+    "homekit"
+  ],
+  "scrypted": {
+    "name": "go2rtc Motion",
+    "type": "API",
+    "interfaces": [
+      "MixinProvider",
+      "Settings"
+    ],
+    "rollup": true
+  },
+  "dependencies": {
+    "@scrypted/sdk": "0.5.59"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.43"
+  }
+}
