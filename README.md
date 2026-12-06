@@ -1,0 +1,85 @@
+# go2rtc Motion for Scrypted
+
+[English](#english) · [Français](#français)
+
+## English
+
+A Scrypted plugin that adds a motion sensor (`MotionSensor`) to cameras whose own motion detection reaches Scrypted through go2rtc. go2rtc keeps the HomeKit session of the camera, subscribes to its Motion Detected characteristic (`#motion=1` on the `homekit://` source) and publishes the state on its API; this plugin follows that state. Scrypted's HomeKit plugin then starts HomeKit Secure Video recordings on the camera's own detection, instead of an image analysis such as OpenCV.
+
+It needs a go2rtc build with the motion API (`GET /api/homekit/motion?src=<stream>`), which upstream go2rtc does not have.
+
+### How it works
+
+```
+camera ─HAP events─▶ go2rtc (homekit://…#motion=1) ─server-sent events─▶ this plugin ─MotionSensor─▶ Scrypted ─HomeKit plugin─▶ Home app (HKSV)
+```
+
+- One event stream per camera: `event: motion` with `data: {"motion":true}`, `false` or `null` (unknown), and a `: ping` comment every 15 s.
+- `motionDetected` follows the camera. It goes to false on `null`, as soon as the connection drops, and after 45 s without any data.
+- The connection reopens with a growing wait (1 s, doubled up to 60 s). A 404 (the stream has no `homekit://` source with `#motion=1`, or no such stream) is logged once with the reason given by go2rtc, then retried every minute. A 401 is logged, without the credentials.
+- The credentials travel only in the `Authorization: Basic` header: never in a URL, a log line or an error message. The stored password is never sent back to the settings page.
+
+### Setup
+
+1. Build and deploy: `npm install`, `npm run build`, `npx scrypted login <host>`, then `npm run scrypted-deploy <host>`.
+2. In the plugin settings, set the go2rtc API address as Scrypted sees it (default `http://127.0.0.1:1984`), then the user name and the password of the go2rtc API.
+3. Open the camera, go to **Extensions** and enable **go2rtc Motion**. In the camera settings, under **Mouvement go2rtc**, set the go2rtc stream name, for example `camera_1`.
+4. Disable the other motion detection of the camera (OpenCV for example), then restart the HomeKit plugin.
+5. After each deployment, check the extensions of the cameras: a deployment once disabled another extension.
+
+### Another motion detection on the same camera
+
+Scrypted passes `canMixin` the interfaces of the camera and of the extensions placed before this one, and removes an extension from the camera when its `canMixin` refuses it. So this plugin is offered even when another extension already gives `MotionSensor`. When both are enabled, the camera publishes the `motionDetected` of the outermost one, the last enabled, and the plugin says so in the camera console. Disable the other detection anyway: it still analyzes the image, and it would take over again if it were enabled after this one.
+
+### Tests
+
+```bash
+npm test
+```
+
+An end-to-end test runs against a go2rtc build with the motion API when `GO2RTC_BIN` is set. `npm run build` runs `tsc` first: the bundler alone builds despite a type error.
+
+### Leak guard
+
+This repository may become public. Its commits and pushes go through a local leak guard, installed in `.git/hooks`, that refuses real identifiers (addresses, names, device identifiers). In tests and examples, use only made-up values: `192.0.2.x`, `camera_1`. Never bypass the guard with `--no-verify`.
+
+## Français
+
+Une extension Scrypted qui ajoute un capteur de mouvement (`MotionSensor`) aux caméras dont la détection de mouvement embarquée arrive à Scrypted par go2rtc. go2rtc garde la session HomeKit de la caméra, s'abonne à sa caractéristique Motion Detected (`#motion=1` sur la source `homekit://`) et publie l'état sur son API ; cette extension suit cet état. Le plugin HomeKit de Scrypted déclenche alors les enregistrements HomeKit Secure Video sur la détection de la caméra elle-même, au lieu d'une analyse d'image comme OpenCV.
+
+Elle demande une version de go2rtc qui porte l'API de mouvement (`GET /api/homekit/motion?src=<flux>`), absente de go2rtc d'origine.
+
+### Fonctionnement
+
+```
+caméra ─événements HAP─▶ go2rtc (homekit://…#motion=1) ─événements serveur─▶ cette extension ─MotionSensor─▶ Scrypted ─plugin HomeKit─▶ Maison (HKSV)
+```
+
+- Un flux d'événements par caméra : `event: motion` avec `data: {"motion":true}`, `false` ou `null` (inconnu), et un commentaire `: ping` toutes les 15 s.
+- `motionDetected` suit la caméra. Il passe à faux sur `null`, dès que la connexion tombe, et après 45 s sans aucune donnée.
+- La connexion se rouvre avec une attente croissante (1 s, doublée jusqu'à 60 s). Un 404 (le flux n'a pas de source `homekit://` avec `#motion=1`, ou n'existe pas) se journalise une fois avec la raison donnée par go2rtc, puis se réessaie toutes les minutes. Un 401 se journalise, sans les identifiants.
+- Les identifiants partent seulement dans l'en-tête `Authorization: Basic` : jamais dans une URL, une ligne de journal ou un message d'erreur. Le mot de passe enregistré ne revient jamais à la page des réglages.
+
+### Installation
+
+1. Construire et déployer : `npm install`, `npm run build`, `npx scrypted login <hôte>`, puis `npm run scrypted-deploy <hôte>`.
+2. Dans les réglages de l'extension, renseigner l'adresse de l'API de go2rtc vue depuis Scrypted (par défaut `http://127.0.0.1:1984`), puis l'identifiant et le mot de passe de l'API de go2rtc.
+3. Ouvrir la caméra, aller dans **Extensions** et activer **go2rtc Motion**. Dans les réglages de la caméra, sous **Mouvement go2rtc**, renseigner le nom du flux go2rtc, par exemple `camera_1`.
+4. Couper l'autre détection de mouvement de la caméra (OpenCV par exemple), puis redémarrer le plugin HomeKit.
+5. Après chaque déploiement, revérifier les extensions des caméras : un déploiement a déjà désactivé une autre extension.
+
+### Une autre détection de mouvement sur la même caméra
+
+Scrypted passe à `canMixin` les interfaces de la caméra et des extensions placées avant celle-ci, et retire une extension de la caméra quand son `canMixin` la refuse. Cette extension se propose donc même quand une autre donne déjà `MotionSensor`. Quand les deux sont actives, la caméra publie le `motionDetected` de la plus extérieure, la dernière activée, et l'extension le signale dans la console de la caméra. Couper l'autre détection quand même : elle analyse toujours l'image, et elle reprendrait la main si on la réactivait après celle-ci.
+
+### Tests
+
+```bash
+npm test
+```
+
+Un essai de bout en bout tourne contre une version de go2rtc qui porte l'API de mouvement quand `GO2RTC_BIN` est défini. `npm run build` lance d'abord `tsc` : l'empaqueteur seul construit malgré une erreur de type.
+
+### Garde anti-fuite
+
+Ce dépôt peut devenir public. Ses commits et ses envois passent par un garde anti-fuite local, installé dans `.git/hooks`, qui refuse les identifiants réels (adresses, noms, identifiants d'appareils). Dans les tests et les exemples, seulement des valeurs inventées : `192.0.2.x`, `camera_1`. Ne jamais contourner le garde avec `--no-verify`.
