@@ -5,13 +5,14 @@
   "author": "Djoko",
   "license": "MIT",
   "scripts": {
-    "build": "scrypted-webpack",
-    "prepublishOnly": "NODE_ENV=production scrypted-webpack",
+    "build": "tsc --noEmit && scrypted-webpack",
+    "prepublishOnly": "tsc --noEmit && NODE_ENV=production scrypted-webpack",
     "scrypted-deploy": "scrypted-deploy",
     "scrypted-debug": "scrypted-debug",
     "scrypted-deploy-debug": "scrypted-deploy-debug",
     "scrypted-package-json": "scrypted-package-json",
-    "test": "node --test test/*.test.ts"
+    "test": "node --test test/*.test.ts",
+    "typecheck": "tsc --noEmit"
   },
   "keywords": [
     "scrypted",
