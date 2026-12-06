@@ -1,4 +1,4 @@
-import {
+import sdk, {
     MixinDeviceBase, MixinDeviceOptions, MixinProvider, MotionSensor, ScryptedDeviceBase, ScryptedDeviceType, ScryptedInterface,
     Setting, Settings, SettingValue, WritableDeviceState,
 } from '@scrypted/sdk';
@@ -18,13 +18,14 @@ class MotionMixin extends MixinDeviceBase<Settings> implements MotionSensor, Set
         this.motion = new CameraMotion({
             stream: () => cameraStream(this.storage),
             connection: () => connection(this.provider.storage),
-            // written every time, never compared with the camera state first: that state is read back
-            // asynchronously, and a write made before this extension is the implementer is dropped,
-            // so a comparison could leave the motion at true
+            // written every time, never compared with the camera state first: that state comes back
+            // asynchronously, and Scrypted drops a write while another extension, placed after this one,
+            // implements MotionSensor; the guard of CameraMotion rewrites the value when the published motion differs
             setMotion: detected => {
                 this.motionDetected = detected;
             },
             log: message => this.console.log(message),
+            published: () => sdk.systemManager.getDeviceById<MotionSensor>(this.id)?.motionDetected,
         });
         if (this.mixinDeviceInterfaces.includes(ScryptedInterface.MotionSensor)) {
             this.console.warn('go2rtc Motion : une extension placée avant celle-ci donne déjà MotionSensor (détection OpenCV par exemple). '

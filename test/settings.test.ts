@@ -69,6 +69,15 @@ test('E10 settings: the password is stored as typed, an empty value keeps it', (
     assert.equal(s.items.get('password'), ` ${SECRET} `);
 });
 
+test('E10 settings: a saved password can be cleared', () => {
+    const s = store({ username: 'essai', password: SECRET });
+    assert.ok(extensionSettings(s).some(x => x.key === 'clearPassword' && x.type === 'button'), 'the clear button');
+    assert.equal(putExtensionSetting(s, 'clearPassword', null), true);
+    assert.equal(connection(s).password, '');
+    assert.ok(!extensionSettings(s).some(x => x.key === 'clearPassword'), 'the button stays without a password');
+    assert.doesNotMatch(String(extensionSettings(s)[2].placeholder), /enregistré/);
+});
+
 test('E10 settings: an unknown key is not handled', () => {
     assert.equal(putExtensionSetting(store(), 'other', 'x'), false);
 });

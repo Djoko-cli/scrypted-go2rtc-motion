@@ -16,7 +16,7 @@ export const STREAM_KEY = 'go2rtcMotion:stream';
 
 export function extensionSettings(store: Store): Setting[] {
     const saved = !!store.getItem('password');
-    return [
+    const settings: Setting[] = [
         {
             key: 'apiUrl',
             title: 'Adresse de l\'API go2rtc',
@@ -41,6 +41,15 @@ export function extensionSettings(store: Store): Setting[] {
             placeholder: saved ? 'enregistré' : '',
         },
     ];
+    if (saved) {
+        settings.push({
+            key: 'clearPassword',
+            title: 'Effacer le mot de passe',
+            type: 'button',
+            description: 'Efface le mot de passe enregistré (une valeur vide dans le champ le garde).',
+        });
+    }
+    return settings;
 }
 
 // true when a connection setting changed: the cameras reopen their stream
@@ -54,6 +63,10 @@ export function putExtensionSetting(store: Store, key: string, value: SettingVal
         const username = text.trim();
         validateUsername(username);
         store.setItem('username', username);
+        return true;
+    }
+    if (key === 'clearPassword') {
+        store.setItem('password', '');
         return true;
     }
     if (key === 'password') {
