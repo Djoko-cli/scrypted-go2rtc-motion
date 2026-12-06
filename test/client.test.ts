@@ -302,6 +302,8 @@ test('E9 credentials: a network error is logged without the secret', async () =>
         await sleep(400); // several retries
         assert.ok(rec.logs.some(line => line.includes('ECONNREFUSED')), 'the cause of the failure');
         assert.equal(rec.logs.filter(line => line.includes('ECONNREFUSED')).length, 1, 'the same failure is logged once');
+        // only the code: the message of the error (with the address) is not logged
+        assert.ok(!rec.logs.some(line => line.includes('127.0.0.1')), 'the message of the error was logged');
         assert.ok(!reveals(rec.logs.join('\n')), 'the secret or its base64 form was found in the log');
     } finally {
         client.stop();
@@ -370,6 +372,56 @@ test('E13 messages: a 200 answer that is not an event stream is a failure', asyn
         assert.equal(srv.hits.length, 2);
         assert.ok(rec.logs.some(line => line.includes('text/html')), 'the unexpected type is logged');
     });
+});
+
+test('E3 null: the unknown state is logged once, and its end', async () => {
+    const behavior = script(async res => {
+        res.write(event(null));
+        await sleep(20);
+        res.write(event(null));
+        await sleep(20);
+        res.write(event(true));
+        await sleep(20);
+        res.write(event(null));
+    });
+    await withClient([behavior], async ({ rec }) => {
+        await until(() => rec.motions.length >= 3, 2000, 'false, true, false');
+        await sleep(30);
+        const unknown = rec.logs.filter(line => line.includes('null'));
+        assert.equal(unknown.length, 2, `lines of an unknown state: ${unknown.length}`);
+        assert.ok(unknown[0].includes('consommateur'), 'the line says why go2rtc may not know the state');
+        assert.equal(rec.logs.filter(line => line.includes('de nouveau connu')).length, 1);
+    }, NO_SILENCE);
+});
+
+test('E7 404: each reason given by go2rtc is logged once', async () => {
+    await withClient([notFound('stream not found'), notFound('stream not found'), notFound()], async ({ srv, rec }) => {
+        await until(() => srv.hits.length >= 3, 3000, 'three 404');
+        await sleep(30);
+        assert.equal(rec.logs.filter(line => line.includes('stream not found')).length, 1);
+        assert.equal(rec.logs.filter(line => line.includes('no homekit source')).length, 1);
+    }, {}, notFound());
+});
+
+test('E13 messages: a text from the server cannot forge a console line', async () => {
+    // line and paragraph separators, bidi controls: shown as one space
+    await withClient([notFound('a\u2028b\u2029c\u202ed\u2066e\u0007f')], async ({ rec }) => {
+        await until(() => rec.logs.some(line => line.includes('404')), 2000, '404 line');
+        const line = rec.logs.find(l => l.includes('404'))!;
+        assert.ok(line.includes('a b c d e f'), JSON.stringify(line));
+    });
+});
+
+test('E13 messages: more than 64 KB without the end of an event is a failure', async () => {
+    const behavior = script(async res => {
+        res.write(event(true));
+        res.write('data: ' + 'x'.repeat(70_000));
+    });
+    await withClient([behavior], async ({ srv, rec }) => {
+        await until(() => srv.hits.length >= 2, 2000, 'a new connection');
+        assert.deepEqual(rec.motions.slice(0, 2), [true, false]);
+        assert.ok(rec.logs.some(line => line.includes('64 Ko')), rec.logs.join(' | '));
+    }, NO_SILENCE, stream(event(false)));
 });
 
 test('E4 cut: an answer other than 200, 401 or 404 is retried with the growing wait', async () => {

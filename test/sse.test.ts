@@ -69,6 +69,19 @@ test('sse: an event without data is not dispatched', () => {
     assert.deepEqual(parse('event: motion\n\ndata: 3\n\n'), [{ event: 'message', data: '3' }]);
 });
 
+test('sse: a byte order mark at the start of the stream is dropped', () => {
+    assert.deepEqual(parse('\uFEFFevent: motion\ndata: 1\n\n'), [{ event: 'motion', data: '1' }]);
+    assert.deepEqual(parse('', '\uFEFFdata: 1\n\n'), [{ event: 'message', data: '1' }]);
+});
+
+test('sse: the size waiting for the end of an event', () => {
+    const parser = new SseParser();
+    parser.push('data: abc\ndata: de');
+    assert.equal(parser.pending, 'abc'.length + 1 + 'data: de'.length);
+    parser.push('\n\n');
+    assert.equal(parser.pending, 0);
+});
+
 test('sse: id and retry fields are ignored', () => {
     assert.deepEqual(parse('id: 7\nretry: 100\nevent: motion\ndata: {"motion":true}\n\n'), [{ event: 'motion', data: '{"motion":true}' }]);
 });

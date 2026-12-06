@@ -11,8 +11,18 @@ export class SseParser {
     private afterCR = false; // the previous chunk ended with CR: a leading LF belongs to that line ending
     private type = '';
     private data: string[] = [];
+    private started = false; // a byte order mark is dropped at the start of the stream only
+
+    // characters waiting for the end of an event: the line in progress and the data lines
+    get pending(): number {
+        return this.line.length + this.data.reduce((size, data) => size + data.length + 1, 0);
+    }
 
     push(chunk: string): SseEvent[] {
+        if (!this.started && chunk) {
+            this.started = true;
+            if (chunk.startsWith('\uFEFF')) chunk = chunk.slice(1);
+        }
         const events: SseEvent[] = [];
         for (const char of chunk) {
             if (this.afterCR) {

@@ -32,8 +32,12 @@ export interface MotionClient {
 
 const seconds = (ms: number) => `${Math.round(ms / 100) / 10} s`;
 
-// one printable line of at most 120 characters, for a text that comes from the server
-const oneLine = (text: string) => text.replace(/[^\x20-\x7e -￿]+/g, ' ').trim().slice(0, 120);
+// one printable line of at most 120 characters, for a text that comes from the server: control and format
+// characters (bidi controls included) and line or paragraph separators become a space, so it cannot forge a line
+const oneLine = (text: string) => text.replace(/[\p{C}\p{Zl}\p{Zp}]+/gu, ' ').trim().slice(0, 120);
+
+// a stream that grows this much without ending an event is broken (a go2rtc event is a few dozen bytes)
+const MAX_PENDING = 65_536;
 
 export function startMotionClient(options: MotionClientOptions): MotionClient {
     const timings = { ...DEFAULTS, ...options.timings };
@@ -50,6 +54,7 @@ export function startMotionClient(options: MotionClientOptions): MotionClient {
     let wait = timings.retryInitialMs; // wait before the next attempt after a failure
     let last: boolean | undefined; // last value given to onMotion
     let reported = ''; // kind of the last failure logged: the same failure again is not logged, until a stream works
+    let stateUnknown = false; // the last state given by go2rtc was null
 
     const motion = (detected: boolean) => {
         if (stopped || last === detected) return;
@@ -111,8 +116,22 @@ export function startMotionClient(options: MotionClientOptions): MotionClient {
         } catch {
             value = undefined;
         }
-        if (value !== true && value !== false && value !== null)
+        if (value === null) {
+            if (!stateUnknown) {
+                stateUnknown = true;
+                options.log(`go2rtc ne connaît pas l'état du mouvement du flux « ${stream} » (null) : mouvement à faux. `
+                    + 'go2rtc ne le connaît que tant qu\'un consommateur tient le flux, le prébuffer de Scrypted par exemple.');
+            }
+        }
+        else if (value === true || value === false) {
+            if (stateUnknown) {
+                stateUnknown = false;
+                options.log(`état du mouvement de nouveau connu (${stream})`);
+            }
+        }
+        else {
             report('unreadable', 'message de mouvement illisible : mouvement à faux');
+        }
         motion(value === true);
     };
 
@@ -128,6 +147,8 @@ export function startMotionClient(options: MotionClientOptions): MotionClient {
                 if (stopped || id !== attempt) return;
                 armSilence(id);
                 for (const sse of parser.push(chunk)) onEvent(id, opened, sse);
+                if (parser.pending > MAX_PENDING)
+                    fail(id, 'oversize', delay => `flux de go2rtc illisible (plus de 64 Ko sans fin d'événement) : connexion relancée, nouvel essai dans ${delay}`);
             });
             const lost = () => {
                 fail(id, 'lost', delay => `connexion d'événements perdue : mouvement à faux, nouvel essai dans ${delay}`);
@@ -147,7 +168,8 @@ export function startMotionClient(options: MotionClientOptions): MotionClient {
         const done = () => {
             if (stopped || id !== attempt) return;
             if (code === 404) {
-                report('404', `go2rtc : pas de mouvement pour le flux « ${stream} » (404 : ${oneLine(body)}) ; `
+                const reason = oneLine(body);
+                report(`404 ${reason}`, `go2rtc : pas de mouvement pour le flux « ${stream} » (404 : ${reason}) ; `
                     + `nouvel essai toutes les ${seconds(timings.notFoundRetryMs)}`);
                 end(id, timings.notFoundRetryMs);
             }
