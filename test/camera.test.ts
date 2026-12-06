@@ -52,6 +52,19 @@ test('camera: the motion of the client reaches the camera', () => {
     assert.deepEqual(motions, [false, true, false]);
 });
 
+test('camera: each change of the stream is logged with its value, the false of a restart is not', () => {
+    const fake = fakeStart();
+    const { cam, logs } = camera({ stream: 'camera_1', connection: CONNECTION }, fake.start);
+    cam.restart();
+    cam.restart();
+    assert.deepEqual(logs, []);
+    fake.starts[1].options.onMotion(true);
+    fake.starts[1].options.onMotion(false);
+    assert.equal(logs.length, 2);
+    assert.match(logs[0], /mouvement détecté/);
+    assert.match(logs[1], /fin du mouvement/);
+});
+
 test('camera: a new restart stops the previous client and takes the new settings', () => {
     const fake = fakeStart();
     const settings = { stream: 'camera_1', connection: CONNECTION };

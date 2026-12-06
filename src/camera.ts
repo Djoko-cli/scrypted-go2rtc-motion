@@ -36,7 +36,11 @@ export class CameraMotion {
         this.client = start({
             ...this.options.connection(),
             stream,
-            onMotion: detected => this.options.setMotion(detected),
+            // one line per change: its time in the camera console measures the delay after the camera
+            onMotion: detected => {
+                this.options.log(detected ? 'mouvement détecté' : 'fin du mouvement');
+                this.options.setMotion(detected);
+            },
             log: this.options.log,
         });
     }
