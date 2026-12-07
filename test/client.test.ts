@@ -75,6 +75,47 @@ test('E2 changes: a repeated value is given once', async () => {
     });
 });
 
+test('E2 changes: 2 800 repetitions are written once, log nothing and arm no timer', async () => {
+    // the phase 1 bench saw about 2 800 {"motion":false} in a row, sent by the camera itself (07/12/2026)
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => release = resolve);
+    let sent = false;
+    const behavior = script(async res => {
+        res.write(event(false));
+        await gate;
+        for (let i = 0; i < 28; i++) res.write(event(false).repeat(100));
+        sent = true;
+    });
+    await withClient([behavior], async ({ rec }) => {
+        await until(() => rec.motions.length > 0, 2000, 'first motion');
+        const lines = rec.logs.length;
+        // the timers armed or cleared by the client itself during the repetitions, found by their call stack
+        const counts = { set: 0, clear: 0 };
+        const fromClient = () => (new Error().stack ?? '').includes('/src/client.ts');
+        const realSet = globalThis.setTimeout;
+        const realClear = globalThis.clearTimeout;
+        globalThis.setTimeout = ((...args: Parameters<typeof setTimeout>) => {
+            if (fromClient()) counts.set++;
+            return realSet(...args);
+        }) as typeof setTimeout;
+        globalThis.clearTimeout = ((...args: Parameters<typeof clearTimeout>) => {
+            if (fromClient()) counts.clear++;
+            return realClear(...args);
+        }) as typeof clearTimeout;
+        try {
+            release();
+            await until(() => sent, 2000, 'repetitions sent');
+            await sleep(150);
+        } finally {
+            globalThis.setTimeout = realSet;
+            globalThis.clearTimeout = realClear;
+        }
+        assert.deepEqual(rec.motions, [false]);
+        assert.equal(rec.logs.length, lines, `lines logged during the repetitions: ${rec.logs.length - lines}`);
+        assert.deepEqual(counts, { set: 0, clear: 0 }, `timers of the client during the repetitions: ${JSON.stringify(counts)}`);
+    }, NO_SILENCE);
+});
+
 test('E3 null: an unknown state gives false', async () => {
     const behavior = script(async res => {
         res.write(event(true));

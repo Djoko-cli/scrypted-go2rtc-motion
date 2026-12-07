@@ -51,6 +51,7 @@ export function startMotionClient(options: MotionClientOptions): MotionClient {
     let request: http.ClientRequest | undefined;
     let retryTimer: NodeJS.Timeout | undefined;
     let silenceTimer: NodeJS.Timeout | undefined;
+    let lastData = 0; // performance.now() of the last data received, or of the request
     let wait = timings.retryInitialMs; // wait before the next attempt after a failure
     let last: boolean | undefined; // last value given to onMotion
     let reported = ''; // kind of the last failure logged: the same failure again is not logged, until a stream works
@@ -95,11 +96,25 @@ export function startMotionClient(options: MotionClientOptions): MotionClient {
         end(id, delay);
     };
 
+    // A deadline that the data moves without touching the timer: a line received only notes its time, and the
+    // timer is armed again only when it fires before the deadline, at most once per silenceMs. A camera that
+    // repeats the same value every second (seen at the phase 1 bench) arms no timer.
     const armSilence = (id: number) => {
-        clearTimeout(silenceTimer);
+        lastData = performance.now();
+        if (!silenceTimer) watchSilence(id, timings.silenceMs);
+    };
+
+    const watchSilence = (id: number, after: number) => {
         silenceTimer = setTimeout(() => {
+            silenceTimer = undefined;
+            if (stopped || id !== attempt) return;
+            const idle = performance.now() - lastData;
+            if (idle < timings.silenceMs) {
+                watchSilence(id, Math.max(1, timings.silenceMs - idle));
+                return;
+            }
             fail(id, 'silence', delay => `aucune donnée de go2rtc depuis ${seconds(timings.silenceMs)} : connexion relancée, nouvel essai dans ${delay}`);
-        }, timings.silenceMs);
+        }, after);
     };
 
     const onEvent = (id: number, opened: { done: boolean }, sse: SseEvent) => {

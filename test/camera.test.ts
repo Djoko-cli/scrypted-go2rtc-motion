@@ -16,16 +16,20 @@ function fakeStart() {
 }
 
 function camera(settings: { stream: string; connection: Connection }, start?: (o: MotionClientOptions) => MotionClient,
-    guard?: { published: () => boolean | undefined; reassertMs: number }) {
+    guard?: { published: () => boolean | undefined; reassertMs: number; accept?: (detected: boolean) => void }) {
     const motions: boolean[] = [];
     const logs: string[] = [];
     const cam = new CameraMotion({
         stream: () => settings.stream,
         connection: () => settings.connection,
-        setMotion: detected => void motions.push(detected),
+        setMotion: detected => {
+            motions.push(detected);
+            guard?.accept?.(detected); // Scrypted publishes the write, unless another extension holds MotionSensor
+        },
         log: message => void logs.push(message),
         start,
-        ...guard,
+        published: guard?.published,
+        reassertMs: guard?.reassertMs,
     });
     return { cam, motions, logs };
 }
@@ -73,6 +77,19 @@ test('camera: each change of the stream is logged with its value, the false of a
     assert.match(logs[1], /fin du mouvement/);
 });
 
+test('camera: a value equal to the last one written is neither written nor logged', () => {
+    const fake = fakeStart();
+    const { cam, motions, logs } = camera({ stream: 'camera_1', connection: CONNECTION }, fake.start);
+    cam.restart(); // writes false
+    fake.starts[0].options.onMotion(false); // the first state of the stream, false: nothing new
+    assert.deepEqual(motions, [false]);
+    assert.deepEqual(logs, []);
+    fake.starts[0].options.onMotion(true);
+    fake.starts[0].options.onMotion(true);
+    assert.deepEqual(motions, [false, true]);
+    assert.equal(logs.length, 1);
+});
+
 test('camera: a new restart stops the previous client and takes the new settings', () => {
     const fake = fakeStart();
     const settings = { stream: 'camera_1', connection: CONNECTION };
@@ -114,14 +131,15 @@ test('camera: guard, a value left by a detection just disabled is rewritten', as
     // OpenCV published true, then was disabled: this extension, kept by Scrypted, is now the implementer
     const fake = fakeStart();
     const pub = publishedState(true);
-    const { cam, motions, logs } = camera({ stream: 'camera_1', connection: CONNECTION }, fake.start, { published: pub.published, reassertMs: 30 });
+    const { cam, motions, logs } = camera({ stream: 'camera_1', connection: CONNECTION }, fake.start,
+        { published: pub.published, reassertMs: 30, accept: pub.accept });
     try {
         cam.restart();
         fake.starts[0].options.onMotion(false);
         pub.state.value = true; // the stale true of the other detection
-        await until(() => motions.length >= 3, 1000, 'a rewrite');
-        assert.equal(motions[2], false);
-        pub.accept(false);
+        await until(() => motions.length >= 2, 1000, 'a rewrite');
+        assert.equal(motions[1], false);
+        assert.equal(pub.state.value, false, 'the rewrite is published');
         await sleep(100);
         assert.ok(!logs.some(line => line.includes('ne suit pas')), 'a single gap is not a masking');
     } finally {
@@ -133,7 +151,8 @@ test('camera: guard, a gap that stays is a masking, said once', async () => {
     const fake = fakeStart();
     const pub = publishedState(true);
     pub.state.accepted = false; // another extension, placed after, holds MotionSensor
-    const { cam, logs } = camera({ stream: 'camera_1', connection: CONNECTION }, fake.start, { published: pub.published, reassertMs: 20 });
+    const { cam, logs } = camera({ stream: 'camera_1', connection: CONNECTION }, fake.start,
+        { published: pub.published, reassertMs: 20, accept: pub.accept });
     try {
         cam.restart();
         await until(() => logs.some(line => line.includes('ne suit pas')), 1000, 'the masking line');

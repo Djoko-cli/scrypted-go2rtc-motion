@@ -50,6 +50,8 @@ export class CameraMotion {
             stream,
             // one line per change: its time in the camera console measures the delay after the camera
             onMotion: detected => {
+                // the first state of a stream equal to the false of the restart: nothing new to write or log
+                if (detected === this.wanted) return;
                 this.options.log(detected ? 'mouvement détecté' : 'fin du mouvement');
                 this.set(detected);
             },
