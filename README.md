@@ -20,6 +20,12 @@ camera ─HAP events─▶ go2rtc (homekit://…#motion=1) ─server-sent events
 - The connection reopens with a growing wait (1 s, doubled up to 60 s). A 404 (the stream has no `homekit://` source with `#motion=1`, or no such stream) is logged once with the reason given by go2rtc, then retried every minute. A 401 is logged, without the credentials.
 - The credentials travel only in the `Authorization: Basic` header: never in a URL, a log line or an error message. The stored password is never sent back to the settings page.
 
+### Requirements
+
+- **go2rtc with the HomeKit motion API.** This plugin reads `GET /api/homekit/motion?src=<stream>`, served for a `homekit://` source that carries `#motion=1`. Upstream go2rtc does not have it yet: build go2rtc from the [`motion/homekit-events`](https://github.com/Djoko-cli/go2rtc/tree/motion/homekit-events) branch of the Djoko-cli/go2rtc fork. That branch is go2rtc 1.9.14 with the HomeKit two-way audio pull requests ([#2550](https://github.com/AlexxIT/go2rtc/pull/2550), [#2551](https://github.com/AlexxIT/go2rtc/pull/2551)), the motion subscription, and a keep-alive for idle HomeKit connections (`#keepalive=<seconds>`).
+- **A HomeKit camera paired with go2rtc** (a `homekit://` source), whose stream a consumer holds, such as Scrypted's prebuffer for HKSV: go2rtc knows the motion state only while the camera session is open.
+- **Scrypted** and its HomeKit plugin, for HomeKit Secure Video.
+
 ### Setup
 
 1. Build and deploy: `npm install`, `npm run build`, `npx scrypted login <host>`, then `npm run scrypted-deploy <host>`.
@@ -68,6 +74,12 @@ caméra ─événements HAP─▶ go2rtc (homekit://…#motion=1) ─événement
 - go2rtc ne connaît l'état du mouvement que tant qu'un consommateur tient le flux de la caméra (le prébuffer de Scrypted pour HKSV, par exemple). Sinon l'état reste inconnu (`null`), le mouvement reste à faux, et la console de la caméra le dit une fois.
 - La connexion se rouvre avec une attente croissante (1 s, doublée jusqu'à 60 s). Un 404 (le flux n'a pas de source `homekit://` avec `#motion=1`, ou n'existe pas) se journalise une fois avec la raison donnée par go2rtc, puis se réessaie toutes les minutes. Un 401 se journalise, sans les identifiants.
 - Les identifiants partent seulement dans l'en-tête `Authorization: Basic` : jamais dans une URL, une ligne de journal ou un message d'erreur. Le mot de passe enregistré ne revient jamais à la page des réglages.
+
+### Prérequis
+
+- **go2rtc avec l'API de mouvement HomeKit.** Cette extension lit `GET /api/homekit/motion?src=<flux>`, servie pour une source `homekit://` qui porte `#motion=1`. go2rtc d'origine ne l'a pas encore : construire go2rtc depuis la branche [`motion/homekit-events`](https://github.com/Djoko-cli/go2rtc/tree/motion/homekit-events) du fork Djoko-cli/go2rtc. Cette branche est go2rtc 1.9.14 avec les pull requests de l'audio bidirectionnel HomeKit ([#2550](https://github.com/AlexxIT/go2rtc/pull/2550), [#2551](https://github.com/AlexxIT/go2rtc/pull/2551)), l'abonnement au mouvement et un signe de vie pour les connexions HomeKit inactives (`#keepalive=<secondes>`).
+- **Une caméra HomeKit appairée à go2rtc** (source `homekit://`), dont un consommateur tient le flux, comme le prébuffer de Scrypted pour HKSV : go2rtc ne connaît l'état du mouvement que tant que la session de la caméra est ouverte.
+- **Scrypted** et son plugin HomeKit, pour HomeKit Secure Video.
 
 ### Installation
 
