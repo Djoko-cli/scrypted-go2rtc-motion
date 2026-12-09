@@ -34,6 +34,17 @@ async function withClient(
     }
 }
 
+// Counts the timers armed by the client itself (found by their call stack) until `stop()` is called.
+function countClientTimers() {
+    const counts = { set: 0 };
+    const realSet = globalThis.setTimeout;
+    globalThis.setTimeout = ((...args: Parameters<typeof setTimeout>) => {
+        if ((new Error().stack ?? '').includes('/src/client.ts')) counts.set++;
+        return realSet(...args);
+    }) as typeof setTimeout;
+    return { counts, stop: () => { globalThis.setTimeout = realSet; } };
+}
+
 test('E1 initial state: the first event of the stream is applied (false)', async () => {
     await withClient([stream(event(false))], async ({ rec }) => {
         await until(() => rec.motions.length > 0, 2000, 'first motion');
@@ -84,6 +95,7 @@ test('E2 changes: 2 800 repetitions are written once, log nothing and arm no tim
         res.write(event(false));
         await gate;
         for (let i = 0; i < 28; i++) res.write(event(false).repeat(100));
+        res.write(event(true)); // the witness: the client has read the whole burst once it gives this true
         sent = true;
     });
     await withClient([behavior], async ({ rec }) => {
@@ -105,12 +117,12 @@ test('E2 changes: 2 800 repetitions are written once, log nothing and arm no tim
         try {
             release();
             await until(() => sent, 2000, 'repetitions sent');
-            await sleep(150);
+            await until(() => rec.motions.length >= 2, 2000, 'the true that ends the burst');
         } finally {
             globalThis.setTimeout = realSet;
             globalThis.clearTimeout = realClear;
         }
-        assert.deepEqual(rec.motions, [false]);
+        assert.deepEqual(rec.motions, [false, true]);
         assert.equal(rec.logs.length, lines, `lines logged during the repetitions: ${rec.logs.length - lines}`);
         assert.deepEqual(counts, { set: 0, clear: 0 }, `timers of the client during the repetitions: ${JSON.stringify(counts)}`);
     }, NO_SILENCE);
@@ -191,6 +203,7 @@ test('E5 silence: no data at all for silenceMs gives false and a new connection'
         assert.deepEqual(rec.motions, [true, false]);
         const after = rec.times[1] - rec.times[0];
         assert.ok(after >= 250, `false after ${Math.round(after)} ms, before the silence delay (300 ms)`);
+        assert.ok(after <= 450, `false after ${Math.round(after)} ms, long after the silence delay (300 ms): the timer is armed again for too long`);
         await until(() => srv.hits.length >= 2, 2000, 'a new connection after the silence');
     });
 });
@@ -205,9 +218,17 @@ test('E5 silence: the pings keep the connection and the motion', async () => {
     });
     await withClient([behavior], async ({ rec, srv }) => {
         await until(() => rec.motions.length > 0, 2000, 'first motion');
-        await sleep(950);
+        const timers = countClientTimers();
+        try {
+            await sleep(950);
+        } finally {
+            timers.stop();
+        }
         assert.deepEqual(rec.motions, [true], 'the motion fell while pings were coming');
         assert.equal(srv.hits.length, 1);
+        // Measured: 4 (a re-arm at about 300, 500, 700 and 900 ms, each after the silence delay minus the 100 ms
+        // since the last ping). One more is the margin; a re-arm in a loop (1 ms) gives hundreds.
+        assert.ok(timers.counts.set <= 5, `timers armed by the client in 950 ms: ${timers.counts.set}`);
     });
 });
 
@@ -444,6 +465,36 @@ test('E3 null: the unknown state is logged once, and its end', async () => {
     }, NO_SILENCE);
 });
 
+test('secret: a 404 that sends back the Authorization header does not put it in the log', async () => {
+    let sent = '';
+    const echo: Behavior = (res, hit) => {
+        sent = `refused: ${hit.headers.authorization}`;
+        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end(`${sent}\n`);
+    };
+    await withClient([echo], async ({ rec }) => {
+        await until(() => rec.logs.some(line => line.includes('404')), 2000, '404 line');
+        assert.ok(reveals(sent), 'witness: the body sent back carries the credentials');
+        const log = rec.logs.join('\n');
+        assert.ok(!reveals(log), 'the secret or its base64 form was found in the log');
+        assert.ok(log.includes('…'), 'the secret is replaced by an ellipsis');
+    }, { username: USER, password: SECRET });
+});
+
+test('secret: an answer whose content type holds the Authorization header does not put it in the log', async () => {
+    let sent = '';
+    const echo: Behavior = (res, hit) => {
+        sent = `text/plain; note=${hit.headers.authorization}`;
+        res.writeHead(200, { 'Content-Type': sent });
+        res.end('x\n');
+    };
+    await withClient([echo], async ({ rec }) => {
+        await until(() => rec.logs.some(line => line.includes('sans flux')), 2000, 'type line');
+        assert.ok(reveals(sent), 'witness: the content type sent back carries the credentials');
+        assert.ok(!reveals(rec.logs.join('\n')), 'the secret or its base64 form was found in the log');
+    }, { username: USER, password: SECRET }, hold());
+});
+
 test('E7 404: each reason given by go2rtc is logged once', async () => {
     await withClient([notFound('stream not found'), notFound('stream not found'), notFound()], async ({ srv, rec }) => {
         await until(() => srv.hits.length >= 3, 3000, 'three 404');
@@ -507,6 +558,16 @@ test('stop: stop releases its pending timer', async () => {
         client.stop();
         assert.equal(timers(), before - 1, 'the retry timer outlives stop');
     }, { timings: { ...FAST, notFoundRetryMs: 10_000 } });
+});
+
+test('stop: stop releases the silence timer of an open stream', async () => {
+    const timers = () => process.getActiveResourcesInfo().filter(kind => kind === 'Timeout').length;
+    await withClient([stream(event(true))], async ({ rec, client }) => {
+        await until(() => rec.motions.length > 0, 2000, 'first motion');
+        const before = timers(); // the silence timer, due in 10 s
+        client.stop();
+        assert.equal(timers(), before - 1, 'the silence timer outlives stop');
+    }, NO_SILENCE);
 });
 
 test('stop: a stop during a retry wait cancels the retry', async () => {

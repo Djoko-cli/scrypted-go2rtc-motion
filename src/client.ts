@@ -46,6 +46,16 @@ export function startMotionClient(options: MotionClientOptions): MotionClient {
     const auth = authorization(options.username, options.password);
     const transport = url.protocol === 'https:' ? https : http;
 
+    // what a text from the server must not carry into the log: the Authorization header, its base64 part and
+    // the password (a server can send the request back), longest first so a long form goes before its parts
+    const secrets = [
+        auth, auth?.slice('Basic '.length),
+        options.password && `${options.username}:${options.password}`,
+        options.password && Buffer.from(options.password, 'utf8').toString('base64'),
+        options.password,
+    ].filter((secret): secret is string => !!secret).sort((a, b) => b.length - a.length);
+    const scrub = (text: string) => secrets.reduce((out, secret) => out.split(secret).join('…'), text);
+
     let stopped = false;
     let attempt = 0; // number of the current connection; the events of an older one are ignored
     let request: http.ClientRequest | undefined;
@@ -183,7 +193,7 @@ export function startMotionClient(options: MotionClientOptions): MotionClient {
         const done = () => {
             if (stopped || id !== attempt) return;
             if (code === 404) {
-                const reason = oneLine(body);
+                const reason = oneLine(scrub(body));
                 report(`404 ${reason}`, `go2rtc : pas de mouvement pour le flux « ${stream} » (404 : ${reason}) ; `
                     + `nouvel essai toutes les ${seconds(timings.notFoundRetryMs)}`);
                 end(id, timings.notFoundRetryMs);
@@ -193,7 +203,7 @@ export function startMotionClient(options: MotionClientOptions): MotionClient {
                     + `et « ${PASSWORD_TITLE} » dans les réglages de l'extension go2rtc Motion ; nouvel essai dans ${delay}`);
             }
             else if (code === 200) {
-                fail(id, 'type', delay => `go2rtc a répondu sans flux d'événements (type ${oneLine(type) || 'absent'}) ; nouvel essai dans ${delay}`);
+                fail(id, 'type', delay => `go2rtc a répondu sans flux d'événements (type ${oneLine(scrub(type)) || 'absent'}) ; nouvel essai dans ${delay}`);
             }
             else {
                 fail(id, `status ${code}`, delay => `go2rtc a répondu ${code} ; nouvel essai dans ${delay}`);
