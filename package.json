@@ -35,5 +35,13 @@
   },
   "devDependencies": {
     "@types/node": "^20.19.43"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Djoko-cli/scrypted-go2rtc-motion.git"
+  },
+  "homepage": "https://github.com/Djoko-cli/scrypted-go2rtc-motion#readme",
+  "bugs": {
+    "url": "https://github.com/Djoko-cli/scrypted-go2rtc-motion/issues"
   }
 }

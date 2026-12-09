@@ -1,0 +1,14 @@
+.DS_Store
+node_modules/
+out/
+.superpowers/
+.githooks/
+.archify/
+.vscode/
+src/
+test/
+*.map
+dist/*.js
+dist/*.txt
+tsconfig.json
+garde.local.txt
