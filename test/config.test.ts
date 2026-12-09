@@ -78,6 +78,7 @@ test('config: Basic authorization header', () => {
 
 test('config: a user name with a colon cannot travel in Basic', () => {
     assert.throws(() => validateUsername('a:b'), /« : »/);
+    assert.throws(() => validateUsername('a:b'), /« Identifiant de l'API go2rtc »/, 'the message names the setting');
     assert.doesNotThrow(() => validateUsername('essai'));
     assert.doesNotThrow(() => validateUsername(''));
 });

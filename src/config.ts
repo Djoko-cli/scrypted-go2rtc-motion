@@ -44,5 +44,5 @@ export function authorization(username: string, password: string): string | unde
 
 // Basic splits the user name from the password at the first colon (RFC 7617)
 export function validateUsername(username: string): void {
-    if (username.includes(':')) throw new Error('L\'identifiant ne peut pas contenir « : »');
+    if (username.includes(':')) throw new Error(`« ${USERNAME_TITLE} » ne peut pas contenir « : »`);
 }
