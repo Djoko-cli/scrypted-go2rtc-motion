@@ -321,6 +321,15 @@ test('E8 401: logged, without the secret', async () => {
     }, { username: USER, password: SECRET }, unauthorized());
 });
 
+test('E8 401: the line names the two fields of the go2rtc API by their titles', async () => {
+    await withClient([unauthorized()], async ({ rec }) => {
+        await until(() => rec.logs.some(line => line.includes('401')), 2000, 'the 401 line');
+        const line = rec.logs.find(l => l.includes('401')) ?? '';
+        assert.ok(line.includes('« Identifiant de l\'API go2rtc »'), 'the user name field is not named by its title');
+        assert.ok(line.includes('« Mot de passe de l\'API go2rtc »'), 'the password field is not named by its title');
+    }, { username: USER, password: SECRET }, unauthorized());
+});
+
 test('E9 credentials: only in the Authorization header, never in the URL', async () => {
     await withClient([stream(event(false))], async ({ srv }) => {
         await until(() => srv.hits.length >= 1, 2000, 'first request');

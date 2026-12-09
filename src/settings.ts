@@ -1,6 +1,6 @@
 import type { Setting, SettingValue } from '@scrypted/sdk';
 import type { Connection } from './camera.ts';
-import { DEFAULT_API_URL, normalizeApiUrl, validateUsername } from './config.ts';
+import { DEFAULT_API_URL, normalizeApiUrl, PASSWORD_TITLE, USERNAME_TITLE, validateUsername } from './config.ts';
 
 // Settings of the extension (go2rtc API address and credentials) and of each camera (go2rtc stream name).
 // The stored password is never sent back to the settings page: its field stays empty, with a placeholder
@@ -26,17 +26,18 @@ export function extensionSettings(store: Store): Setting[] {
         },
         {
             key: 'username',
-            title: 'Identifiant',
-            description: 'Identifiant de l\'API de go2rtc (api: username).',
+            title: USERNAME_TITLE,
+            description: 'Identifiant de l\'API de go2rtc (api: username dans sa configuration), pas celui de Scrypted.',
             value: store.getItem('username') || '',
         },
         {
             key: 'password',
-            title: 'Mot de passe',
+            title: PASSWORD_TITLE,
             type: 'password',
             description: saved
-                ? 'Mot de passe enregistré. Saisir une nouvelle valeur pour le remplacer.'
-                : 'Mot de passe de l\'API de go2rtc (api: password). Il part seulement dans l\'en-tête Authorization.',
+                ? 'Mot de passe de l\'API go2rtc enregistré. Saisir une nouvelle valeur pour le remplacer.'
+                : 'Mot de passe de l\'API de go2rtc (api: password), pas celui de Scrypted. '
+                    + 'Il part seulement dans l\'en-tête Authorization.',
             value: '',
             placeholder: saved ? 'enregistré' : '',
         },
@@ -44,9 +45,9 @@ export function extensionSettings(store: Store): Setting[] {
     if (saved) {
         settings.push({
             key: 'clearPassword',
-            title: 'Effacer le mot de passe',
+            title: 'Effacer le mot de passe de l\'API go2rtc',
             type: 'button',
-            description: 'Efface le mot de passe enregistré (une valeur vide dans le champ le garde).',
+            description: 'Efface le mot de passe de l\'API go2rtc enregistré (une valeur vide dans le champ le garde).',
         });
     }
     return settings;

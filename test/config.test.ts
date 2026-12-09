@@ -39,6 +39,12 @@ test('config: credentials in the address are refused without repeating them', ()
     assert.ok(!text.includes('essai-utilisateur'), 'the user name was found in the error');
 });
 
+test('config: the credentials error names the two fields of the go2rtc API by their titles', () => {
+    const text = errorText(() => normalizeApiUrl(`http://essai-utilisateur:${SECRET}@127.0.0.1:1984`));
+    assert.ok(text.includes('« Identifiant de l\'API go2rtc »'), 'the user name field is not named by its title');
+    assert.ok(text.includes('« Mot de passe de l\'API go2rtc »'), 'the password field is not named by its title');
+});
+
 test('config: an invalid address is refused without repeating it', () => {
     const text = errorText(() => normalizeApiUrl(`pas une adresse ${SECRET}`));
     assert.ok(text.includes('invalide'), 'the error names the rule');

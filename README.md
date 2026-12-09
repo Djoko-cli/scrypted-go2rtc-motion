@@ -23,7 +23,7 @@ camera ─HAP events─▶ go2rtc (homekit://…#motion=1) ─server-sent events
 ### Setup
 
 1. Build and deploy: `npm install`, `npm run build`, `npx scrypted login <host>`, then `npm run scrypted-deploy <host>`.
-2. In the plugin settings, set the go2rtc API address as Scrypted sees it (default `http://127.0.0.1:1984`), then the user name and the password of the go2rtc API. **Effacer le mot de passe** clears a saved password.
+2. In the plugin settings, set the go2rtc API address as Scrypted sees it (default `http://127.0.0.1:1984`), then the user name and the password of the go2rtc API, in **Identifiant de l'API go2rtc** and **Mot de passe de l'API go2rtc**: the `api` credentials of go2rtc, not those of Scrypted. **Effacer le mot de passe de l'API go2rtc** clears a saved password.
 3. Open the camera, go to **Extensions** and enable **go2rtc Motion**. In the camera settings, under **Mouvement go2rtc**, set the go2rtc stream name, for example `camera_1`.
 4. Disable the other motion detection of the camera (OpenCV for example), then restart the HomeKit plugin.
 5. After each deployment, check the extensions of the cameras: a deployment once disabled another extension.
@@ -72,7 +72,7 @@ caméra ─événements HAP─▶ go2rtc (homekit://…#motion=1) ─événement
 ### Installation
 
 1. Construire et déployer : `npm install`, `npm run build`, `npx scrypted login <hôte>`, puis `npm run scrypted-deploy <hôte>`.
-2. Dans les réglages de l'extension, renseigner l'adresse de l'API de go2rtc vue depuis Scrypted (par défaut `http://127.0.0.1:1984`), puis l'identifiant et le mot de passe de l'API de go2rtc. **Effacer le mot de passe** efface un mot de passe enregistré.
+2. Dans les réglages de l'extension, renseigner l'adresse de l'API de go2rtc vue depuis Scrypted (par défaut `http://127.0.0.1:1984`), puis l'identifiant et le mot de passe de l'API de go2rtc, dans **Identifiant de l'API go2rtc** et **Mot de passe de l'API go2rtc** : les identifiants `api` de go2rtc, pas ceux de Scrypted. **Effacer le mot de passe de l'API go2rtc** efface un mot de passe enregistré.
 3. Ouvrir la caméra, aller dans **Extensions** et activer **go2rtc Motion**. Dans les réglages de la caméra, sous **Mouvement go2rtc**, renseigner le nom du flux go2rtc, par exemple `camera_1`.
 4. Couper l'autre détection de mouvement de la caméra (OpenCV par exemple), puis redémarrer le plugin HomeKit.
 5. Après chaque déploiement, revérifier les extensions des caméras : un déploiement a déjà désactivé une autre extension.

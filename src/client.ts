@@ -1,6 +1,6 @@
 import http from 'node:http';
 import https from 'node:https';
-import { authorization, motionUrl } from './config.ts';
+import { authorization, motionUrl, PASSWORD_TITLE, USERNAME_TITLE } from './config.ts';
 import { SseParser, type SseEvent } from './sse.ts';
 
 // Client of the go2rtc motion API: GET <api>/api/homekit/motion?src=<stream>, a server-sent events stream
@@ -189,8 +189,8 @@ export function startMotionClient(options: MotionClientOptions): MotionClient {
                 end(id, timings.notFoundRetryMs);
             }
             else if (code === 401) {
-                fail(id, '401', delay => 'go2rtc refuse l\'authentification (401) : vérifier l\'identifiant et le mot de passe '
-                    + `dans les réglages de l'extension go2rtc Motion ; nouvel essai dans ${delay}`);
+                fail(id, '401', delay => `go2rtc refuse l'authentification (401) : vérifier « ${USERNAME_TITLE} » `
+                    + `et « ${PASSWORD_TITLE} » dans les réglages de l'extension go2rtc Motion ; nouvel essai dans ${delay}`);
             }
             else if (code === 200) {
                 fail(id, 'type', delay => `go2rtc a répondu sans flux d'événements (type ${oneLine(type) || 'absent'}) ; nouvel essai dans ${delay}`);

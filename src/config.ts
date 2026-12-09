@@ -4,6 +4,12 @@
 
 export const DEFAULT_API_URL = 'http://127.0.0.1:1984';
 
+// The titles of the credential fields name their system, the go2rtc API: on the bench of 08/12, the
+// Scrypted credentials were typed into fields titled only « Identifiant » and « Mot de passe ».
+// The messages that send the user to these fields quote them by these titles.
+export const USERNAME_TITLE = 'Identifiant de l\'API go2rtc';
+export const PASSWORD_TITLE = 'Mot de passe de l\'API go2rtc';
+
 export function normalizeApiUrl(value: unknown): string {
     const text = String(value ?? '').trim();
     if (!text) return DEFAULT_API_URL;
@@ -18,7 +24,7 @@ export function normalizeApiUrl(value: unknown): string {
     if (url.protocol !== 'http:' && url.protocol !== 'https:')
         throw new Error('Adresse de l\'API go2rtc : http ou https seulement');
     if (url.username || url.password)
-        throw new Error('Adresse de l\'API go2rtc : pas d\'identifiant dans l\'adresse, utiliser les champs Identifiant et Mot de passe');
+        throw new Error(`Adresse de l'API go2rtc : pas d'identifiant dans l'adresse, utiliser les champs « ${USERNAME_TITLE} » et « ${PASSWORD_TITLE} »`);
     if (url.search || url.hash)
         throw new Error('Adresse de l\'API go2rtc : sans paramètres (? ou #)');
     return url.origin + url.pathname.replace(/\/+$/, '');

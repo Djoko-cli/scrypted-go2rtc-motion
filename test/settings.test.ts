@@ -78,6 +78,21 @@ test('E10 settings: a saved password can be cleared', () => {
     assert.doesNotMatch(String(extensionSettings(s)[2].placeholder), /enregistré/);
 });
 
+// A credential field names its system in its title: on the bench of 08/12, the Scrypted credentials
+// were typed into fields titled only « Identifiant » and « Mot de passe ».
+test('E10 settings: each credential setting names its system, the go2rtc API, not Scrypted', () => {
+    const settings = extensionSettings(store({ username: 'essai', password: SECRET }));
+    const title = (key: string) => settings.find(x => x.key === key)?.title;
+    assert.equal(title('username'), 'Identifiant de l\'API go2rtc');
+    assert.equal(title('password'), 'Mot de passe de l\'API go2rtc');
+    assert.equal(title('clearPassword'), 'Effacer le mot de passe de l\'API go2rtc');
+    const fresh = extensionSettings(store());
+    for (const key of ['username', 'password']) {
+        assert.match(String(fresh.find(x => x.key === key)?.description), /pas celui de Scrypted/,
+            `${key}: the description does not say it is not the Scrypted one`);
+    }
+});
+
 test('E10 settings: an unknown key is not handled', () => {
     assert.equal(putExtensionSetting(store(), 'other', 'x'), false);
 });
