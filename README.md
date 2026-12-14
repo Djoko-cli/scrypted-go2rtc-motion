@@ -22,7 +22,7 @@ camera ─HAP events─▶ go2rtc (homekit://…#motion=1) ─server-sent events
 
 ### Requirements
 
-- **go2rtc with the HomeKit motion API.** This plugin reads `GET /api/homekit/motion?src=<stream>`, served for a `homekit://` source that carries `#motion=1`. Upstream go2rtc does not have it yet: build go2rtc from the [`motion/homekit-events`](https://github.com/Djoko-cli/go2rtc/tree/motion/homekit-events) branch of the Djoko-cli/go2rtc fork. That branch is go2rtc 1.9.14 with the HomeKit two-way audio pull requests ([#2550](https://github.com/AlexxIT/go2rtc/pull/2550), [#2551](https://github.com/AlexxIT/go2rtc/pull/2551)), the motion subscription, and a keep-alive for idle HomeKit connections (`#keepalive=<seconds>`).
+- **go2rtc with the HomeKit motion API.** This plugin reads `GET /api/homekit/motion?src=<stream>`, served for a `homekit://` source that carries `#motion=1`. Upstream go2rtc does not have it yet: build go2rtc from the [`motion/homekit-events`](https://github.com/Djoko-cli/go2rtc/tree/motion/homekit-events) branch of the Djoko-cli/go2rtc fork. That branch is go2rtc 1.9.14 with the HomeKit two-way audio pull requests ([#2550](https://github.com/AlexxIT/go2rtc/pull/2550), [#2551](https://github.com/AlexxIT/go2rtc/pull/2551)), the motion and doorbell subscriptions (`#motion=1`, `#doorbell=1`), and a keep-alive for idle HomeKit connections (`#keepalive=<seconds>`).
 - **A HomeKit camera paired with go2rtc** (a `homekit://` source), whose stream a consumer holds, such as Scrypted's prebuffer for HKSV: go2rtc knows the motion state only while the camera session is open.
 - **Scrypted** and its HomeKit plugin, for HomeKit Secure Video.
 
@@ -44,6 +44,15 @@ When both are enabled, the camera publishes the `motionDetected` of the outermos
 - the other enabled after go2rtc Motion: every 30 s, go2rtc Motion compares the published motion with its own and rewrites its value when they differ; if they still differ at the next check, it says once that another extension holds the motion.
 
 The rewrite also clears a value left by a detection that was just disabled: Scrypted keeps an extension as it is when an extension placed after it is removed. Disable the other detection anyway: it still analyzes the image. And disable go2rtc Motion outside a motion: once removed, it cannot clear its last value, which stays until another detection changes it.
+
+### Doorbell
+
+On a camera of type **Doorbell**, the plugin also adds the doorbell button, as a `BinarySensor`: Scrypted's HomeKit plugin publishes such a camera in the Home app as a doorbell (press notification with an image, chime on the HomePods), with HomeKit Secure Video.
+
+- go2rtc subscribes to the button on the same HomeKit session (`#doorbell=1` on the `homekit://` source, beside `#motion=1`) and serves `GET /api/homekit/doorbell?src=<stream>`: `event: state` (`subscribed` or `unknown`) first, then one `event: press` per press.
+- Each press sets `binaryState` to true, then back to false after about 1 s. The HomeKit plugin rings for each event it sees while `binaryState` is true, so true is never written over true: a press during the pulse writes false, then true after about 100 ms, and close presses each ring once, in turn.
+- A cut of the connection sets `binaryState` to false and forgets the presses still waiting: a press is never replayed when the connection comes back. go2rtc's state `unknown` (no button, subscription refused, or no consumer on the stream) is said once in the camera console.
+- Set the type once in Scrypted, on the camera, then enable the plugin: Scrypted builds the extension again when the type changes. Restart the HomeKit plugin afterwards.
 
 ### Tests
 
@@ -77,7 +86,7 @@ caméra ─événements HAP─▶ go2rtc (homekit://…#motion=1) ─événement
 
 ### Prérequis
 
-- **go2rtc avec l'API de mouvement HomeKit.** Cette extension lit `GET /api/homekit/motion?src=<flux>`, servie pour une source `homekit://` qui porte `#motion=1`. go2rtc d'origine ne l'a pas encore : construire go2rtc depuis la branche [`motion/homekit-events`](https://github.com/Djoko-cli/go2rtc/tree/motion/homekit-events) du fork Djoko-cli/go2rtc. Cette branche est go2rtc 1.9.14 avec les pull requests de l'audio bidirectionnel HomeKit ([#2550](https://github.com/AlexxIT/go2rtc/pull/2550), [#2551](https://github.com/AlexxIT/go2rtc/pull/2551)), l'abonnement au mouvement et un signe de vie pour les connexions HomeKit inactives (`#keepalive=<secondes>`).
+- **go2rtc avec l'API de mouvement HomeKit.** Cette extension lit `GET /api/homekit/motion?src=<flux>`, servie pour une source `homekit://` qui porte `#motion=1`. go2rtc d'origine ne l'a pas encore : construire go2rtc depuis la branche [`motion/homekit-events`](https://github.com/Djoko-cli/go2rtc/tree/motion/homekit-events) du fork Djoko-cli/go2rtc. Cette branche est go2rtc 1.9.14 avec les pull requests de l'audio bidirectionnel HomeKit ([#2550](https://github.com/AlexxIT/go2rtc/pull/2550), [#2551](https://github.com/AlexxIT/go2rtc/pull/2551)), les abonnements au mouvement et à la sonnette (`#motion=1`, `#doorbell=1`) et un signe de vie pour les connexions HomeKit inactives (`#keepalive=<secondes>`).
 - **Une caméra HomeKit appairée à go2rtc** (source `homekit://`), dont un consommateur tient le flux, comme le prébuffer de Scrypted pour HKSV : go2rtc ne connaît l'état du mouvement que tant que la session de la caméra est ouverte.
 - **Scrypted** et son plugin HomeKit, pour HomeKit Secure Video.
 
@@ -99,6 +108,15 @@ Quand les deux sont actives, la caméra publie le `motionDetected` de la plus ex
 - l'autre activée après go2rtc Motion : toutes les 30 s, go2rtc Motion compare le mouvement publié au sien et réécrit sa valeur s'ils diffèrent ; s'ils diffèrent encore au contrôle suivant, elle dit une fois qu'une autre extension tient le mouvement.
 
 La réécriture efface aussi une valeur laissée par une détection qu'on vient de couper : Scrypted garde une extension telle quelle quand on retire une extension placée après elle. Couper l'autre détection quand même : elle analyse toujours l'image. Et couper go2rtc Motion hors mouvement : une fois retirée, elle ne peut plus effacer sa dernière valeur, qui reste jusqu'à ce qu'une autre détection la change.
+
+### Sonnette
+
+Sur une caméra de type **Doorbell**, l'extension ajoute aussi le bouton de la sonnette, en `BinarySensor` : le plugin HomeKit de Scrypted publie une telle caméra dans Maison comme une sonnette (notification d'appui avec image, carillon des HomePod), avec HomeKit Secure Video.
+
+- go2rtc s'abonne au bouton sur la même session HomeKit (`#doorbell=1` sur la source `homekit://`, à côté de `#motion=1`) et sert `GET /api/homekit/doorbell?src=<flux>` : `event: state` (`subscribed` ou `unknown`) d'abord, puis un `event: press` par appui.
+- Chaque appui met `binaryState` à vrai, puis le remet à faux au bout d'environ 1 s. Le plugin HomeKit sonne à chaque événement vu pendant que `binaryState` est vrai : vrai ne s'écrit donc jamais sur vrai. Un appui pendant l'impulsion écrit faux, puis vrai environ 100 ms plus tard, et des appuis rapprochés sonnent chacun une fois, à leur tour.
+- Une coupure de la connexion remet `binaryState` à faux et oublie les appuis encore en attente : un appui ne se rejoue jamais au retour de la connexion. L'état `unknown` de go2rtc (pas de bouton, abonnement refusé, ou aucun consommateur sur le flux) se dit une fois dans la console de la caméra.
+- Régler une fois le type dans Scrypted, sur la caméra, puis activer l'extension : Scrypted reconstruit l'extension quand le type change. Redémarrer ensuite le plugin HomeKit.
 
 ### Tests
 
