@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { motionInterfaces } from '../src/interfaces.ts';
+import { isDoorbell, motionInterfaces } from '../src/interfaces.ts';
 
 const ADDED = ['MotionSensor', 'Settings'];
 
-test('canMixin: a camera or a doorbell with a video stream', () => {
+test('canMixin: a camera or a doorbell with a video stream; the doorbell gets its button too', () => {
     assert.deepEqual(motionInterfaces('Camera', ['VideoCamera']), ADDED);
-    assert.deepEqual(motionInterfaces('Doorbell', ['VideoCamera', 'Intercom']), ADDED);
+    assert.deepEqual(motionInterfaces('Camera', ['VideoCamera', 'BinarySensor']), ADDED, 'no button on a camera');
+    assert.deepEqual(motionInterfaces('Doorbell', ['VideoCamera', 'Intercom']), ['MotionSensor', 'BinarySensor', 'Settings']);
+    assert.equal(isDoorbell('Doorbell'), true);
+    assert.equal(isDoorbell('Camera'), false);
+    assert.equal(isDoorbell(undefined), false);
 });
 
 test('canMixin: offered even when another extension already gives MotionSensor', () => {

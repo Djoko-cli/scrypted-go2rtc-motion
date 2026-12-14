@@ -30,11 +30,19 @@ export function normalizeApiUrl(value: unknown): string {
     return url.origin + url.pathname.replace(/\/+$/, '');
 }
 
-// GET <api>/api/homekit/motion?src=<stream>, the path prefix of the address kept (reverse proxy)
-export function motionUrl(apiUrl: string, stream: string): URL {
-    const url = new URL('api/homekit/motion', apiUrl.endsWith('/') ? apiUrl : `${apiUrl}/`);
+// GET <api>/api/homekit/<api>?src=<stream>, the path prefix of the address kept (reverse proxy)
+export function eventsUrl(apiUrl: string, api: 'motion' | 'doorbell', stream: string): URL {
+    const url = new URL(`api/homekit/${api}`, apiUrl.endsWith('/') ? apiUrl : `${apiUrl}/`);
     url.searchParams.set('src', stream);
     return url;
+}
+
+export function motionUrl(apiUrl: string, stream: string): URL {
+    return eventsUrl(apiUrl, 'motion', stream);
+}
+
+export function doorbellUrl(apiUrl: string, stream: string): URL {
+    return eventsUrl(apiUrl, 'doorbell', stream);
 }
 
 export function authorization(username: string, password: string): string | undefined {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { authorization, DEFAULT_API_URL, motionUrl, normalizeApiUrl, validateUsername } from '../src/config.ts';
+import { authorization, DEFAULT_API_URL, doorbellUrl, motionUrl, normalizeApiUrl, validateUsername } from '../src/config.ts';
 
 // A secret typed by mistake in the address field: it must never come back in an error.
 const SECRET = 'SECRET-URL-4b2d9e';
@@ -81,4 +81,9 @@ test('config: a user name with a colon cannot travel in Basic', () => {
     assert.throws(() => validateUsername('a:b'), /« Identifiant de l'API go2rtc »/, 'the message names the setting');
     assert.doesNotThrow(() => validateUsername('essai'));
     assert.doesNotThrow(() => validateUsername(''));
+});
+
+test('doorbellUrl: the doorbell API of the stream, the path prefix kept', () => {
+    assert.equal(doorbellUrl('http://127.0.0.1:1984', 'sonnette_1').href, 'http://127.0.0.1:1984/api/homekit/doorbell?src=sonnette_1');
+    assert.equal(doorbellUrl('https://nvr.example/go2rtc/', 'a b').href, 'https://nvr.example/go2rtc/api/homekit/doorbell?src=a+b');
 });

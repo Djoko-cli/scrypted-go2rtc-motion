@@ -1,16 +1,18 @@
 import sdk, {
-    MixinDeviceBase, MixinDeviceOptions, MixinProvider, MotionSensor, ScryptedDeviceBase, ScryptedDeviceType, ScryptedInterface,
-    Setting, Settings, SettingValue, WritableDeviceState,
+    BinarySensor, MixinDeviceBase, MixinDeviceOptions, MixinProvider, MotionSensor, ScryptedDeviceBase, ScryptedDeviceType,
+    ScryptedInterface, Setting, Settings, SettingValue, WritableDeviceState,
 } from '@scrypted/sdk';
 import { CameraMotion } from './camera.ts';
-import { motionInterfaces } from './interfaces.ts';
+import { CameraDoorbell } from './doorbell.ts';
+import { isDoorbell, motionInterfaces } from './interfaces.ts';
 import { cameraSettings, cameraStream, connection, extensionSettings, putCameraSetting, putExtensionSetting } from './settings.ts';
 
 // Glue to Scrypted; the behavior lives in the modules above, tested outside Scrypted.
 
-class MotionMixin extends MixinDeviceBase<Settings> implements MotionSensor, Settings {
+class MotionMixin extends MixinDeviceBase<Settings> implements MotionSensor, BinarySensor, Settings {
     private readonly provider: MotionProvider;
     private readonly motion: CameraMotion;
+    private readonly doorbell?: CameraDoorbell; // a camera of type Doorbell: its button, as binaryState
 
     constructor(options: MixinDeviceOptions<Settings>, provider: MotionProvider) {
         super(options);
@@ -32,6 +34,19 @@ class MotionMixin extends MixinDeviceBase<Settings> implements MotionSensor, Set
                 + 'Le mouvement de la caméra est celui de go2rtc Motion ; couper l\'autre détection libère le NAS.');
         }
         this.motion.restart();
+
+        // canMixin gave BinarySensor on a doorbell only; a change of type makes Scrypted build the mixin again
+        if (isDoorbell(this.type)) {
+            this.doorbell = new CameraDoorbell({
+                stream: () => cameraStream(this.storage),
+                connection: () => connection(this.provider.storage),
+                setPressed: pressed => {
+                    this.binaryState = pressed;
+                },
+                log: message => this.console.log(message),
+            });
+            this.doorbell.restart();
+        }
     }
 
     async getSettings(): Promise<Setting[]> {
@@ -44,7 +59,7 @@ class MotionMixin extends MixinDeviceBase<Settings> implements MotionSensor, Set
 
     async putSetting(key: string, value: SettingValue): Promise<void> {
         if (putCameraSetting(this.storage, key, value)) {
-            this.motion.restart();
+            this.restart();
             this.onDeviceEvent(ScryptedInterface.Settings, undefined).catch(() => { });
             return;
         }
@@ -53,10 +68,12 @@ class MotionMixin extends MixinDeviceBase<Settings> implements MotionSensor, Set
 
     restart() {
         this.motion.restart();
+        this.doorbell?.restart();
     }
 
     release() {
         this.motion.stop();
+        this.doorbell?.stop();
         this.provider.forget(this);
         super.release();
     }
