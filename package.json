@@ -1,6 +1,6 @@
 {
   "name": "@djoko/scrypted-go2rtc-motion",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Motion sensor for Scrypted cameras, and doorbell button for doorbells, fed by the HomeKit camera's own events that go2rtc publishes as server-sent events (GET /api/homekit/motion, /api/homekit/doorbell).",
   "author": "Djoko",
   "license": "MIT",
